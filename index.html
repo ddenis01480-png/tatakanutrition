@@ -950,7 +950,7 @@ function fetchOFF(barcode){
       }
       var p=d.product;var n=p.nutriments||{};
       var name=(p.product_name_fr||p.product_name||'Produit inconnu').substring(0,60);
-      var kcal=Math.round(n['energy-kcal_100g']||0);
+      var kcal=Math.round(n['energy-kcal_100g']||((n['energy_100g']||0)/4.184));
       var prot=parseFloat((n.proteins_100g||0).toFixed(1));
       var carbs=parseFloat((n.carbohydrates_100g||0).toFixed(1));
       var fat=parseFloat((n.fat_100g||0).toFixed(1));
