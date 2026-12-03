@@ -851,11 +851,39 @@ function startHtml5Qr(){
   const viewport=document.getElementById('scanner-viewport');
   viewport.innerHTML='<div id="qr-reader" style="width:100%;height:100%"></div>';
 
-  html5QrScanner=new Html5Qrcode('qr-reader');
+  // Librairie du scanner pas chargée (réseau coupé ou site unpkg injoignable)
+  if(typeof Html5Qrcode==='undefined'){
+    document.getElementById('scanner-status').textContent='❌ Scanner non chargé — vérifie ta connexion puis réessaie';
+    return;
+  }
 
-  var config={fps:10,qrbox:{width:250,height:250},disableFlip:false};
+  // Uniquement les codes-barres alimentaires (EAN/UPC) + lecteur natif du téléphone quand il existe
+  var F=window.Html5QrcodeSupportedFormats;
+  var initCfg={verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}};
+  if(F)initCfg.formatsToSupport=[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E];
+  html5QrScanner=new Html5Qrcode('qr-reader',initCfg);
+
+  // Cadre large et plat (forme d'un code-barres) au lieu d'un carré de QR code
+  function barBox(w,h){
+    var bw=Math.floor(w*0.9);
+    var bh=Math.max(80,Math.floor(Math.min(h*0.45,bw*0.5)));
+    return{width:bw,height:bh};
+  }
+  var config={fps:15,qrbox:barBox,disableFlip:false};
+  // Premier essai : caméra arrière en haute résolution (les barres fines sont mieux lues)
+  var configHD=Object.assign({},config,{videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+
+  // Vérifie la clé de contrôle EAN/UPC pour ignorer les lectures erronées
+  function validEAN(c){
+    if(!/^\d{12,13}$/.test(c))return true; // EAN-8/UPC-E : pas de contrôle (calcul différent)
+    var d=c.split('').map(Number),chk=d.pop(),s=0;
+    d.reverse().forEach(function(n,i){s+=n*(i%2===0?3:1);});
+    return (10-(s%10))%10===chk;
+  }
 
   function onSuccess(decodedText){
+    decodedText=String(decodedText).trim();
+    if(!validEAN(decodedText))return;
     if(decodedText===lastScannedCode)return;
     lastScannedCode=decodedText;
     document.getElementById('scanner-status').textContent='✅ Code détecté';
@@ -864,7 +892,7 @@ function startHtml5Qr(){
   function onError(){}
 
   // Essai avec caméra arrière, fallback sur caméra disponible (iOS)
-  html5QrScanner.start({facingMode:'environment'},config,onSuccess,onError)
+  html5QrScanner.start({facingMode:'environment'},configHD,onSuccess,onError)
   .then(function(){
     scannerActive=true;
     document.getElementById('scanner-status').textContent='📷 Pointez sur un code-barres';
