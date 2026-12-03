@@ -964,19 +964,27 @@ function fetchOFF(barcode){
   // 1. Chercher d'abord dans Supabase (base locale)
   var SUPA_URL='https://ogkrgsnnoebsvbgsngvm.supabase.co';
   var SUPA_KEY='sb_publishable_KvM3k3gwBAArOFyUEd1a7A_oY0RTIom';
-  fetch(SUPA_URL+'/rest/v1/aliments?barcode=eq.'+encodeURIComponent(barcode)+'&select=name_fr,kcal,prot,carbs,fat&limit=1',{
+  fetch(SUPA_URL+'/rest/v1/aliments?barcode=eq.'+encodeURIComponent(barcode)+'&select=name_fr,kcal,prot,carbs,fat,source&limit=10',{
     headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY}
   }).then(function(r){return r.json();}).then(function(data){
-    if(data&&data.length>0){
-      var p=data[0];
-      _showScanResult({id:90000+Date.now()%999999,name:p.name_fr,cat:'Base',kcal:Math.round(p.kcal),prot:parseFloat((p.prot||0).toFixed(1)),carbs:parseFloat((p.carbs||0).toFixed(1)),fat:parseFloat((p.fat||0).toFixed(1))});
-      return;
+    if(!Array.isArray(data))data=[];
+    function toFood(p,cat){return{id:90000+Date.now()%999999,name:p.name_fr,cat:cat,kcal:Math.round(p.kcal),prot:parseFloat((p.prot||0).toFixed(1)),carbs:parseFloat((p.carbs||0).toFixed(1)),fat:parseFloat((p.fat||0).toFixed(1))};}
+    // Ordre : 1) produits de la base Tatanka  2) OpenFoodFacts  3) ajouts des utilisateurs
+    var baseHit=data.find(function(p){return p.source!=='user';});
+    var userHit=data.find(function(p){return p.source==='user';});
+    if(baseHit){_showScanResult(toFood(baseHit,'Base'));return;}
+    function showUserHit(){
+      if(!userHit)return false;
+      _showScanResult(toFood(userHit,'Communauté'));
+      if(status)status.textContent='✅ '+userHit.name_fr+' (ajouté par un utilisateur)';
+      return true;
     }
     // 2. Fallback OpenFoodFacts
     if(status)status.textContent='🌐 Recherche en ligne...';
     var url='/api/barcode?code='+encodeURIComponent(barcode);
     fetch(url).then(function(r){return r.json();}).then(function(d){
       if(!d.product||d.status===0){
+        if(showUserHit())return;
         if(status)status.textContent='❌ Produit non trouvé';
         // Proposer d'ajouter à la base commune
         var resultBox=document.getElementById('scanner-result');
@@ -1002,9 +1010,9 @@ function fetchOFF(barcode){
       var prot=parseFloat((n.proteins_100g||0).toFixed(1));
       var carbs=parseFloat((n.carbohydrates_100g||0).toFixed(1));
       var fat=parseFloat((n.fat_100g||0).toFixed(1));
-      if(!kcal){if(status)status.textContent='⚠️ Données nutritionnelles manquantes';return;}
+      if(!kcal){if(showUserHit())return;if(status)status.textContent='⚠️ Données nutritionnelles manquantes';return;}
       _showScanResult({id:90000+Date.now()%999999,name:name,cat:'En ligne',kcal:kcal,prot:prot,carbs:carbs,fat:fat});
-    }).catch(function(){if(status)status.textContent='❌ Produit introuvable';});
+    }).catch(function(){if(showUserHit())return;if(status)status.textContent='❌ Produit introuvable';});
   }).catch(function(){if(status)status.textContent='❌ Erreur réseau';});
 }
 
@@ -1018,18 +1026,39 @@ async function addToCommonDB(){
   var fat=parseFloat(document.getElementById('scan-add-fat').value)||0;
   if(!name){toast('Entre le nom du produit','#e74c3c');return;}
   if(!kcal){toast('Entre les calories','#e74c3c');return;}
+  var pb=_checkMacros(kcal,prot,carbs,fat);
+  if(pb){toast('⚠️ '+pb,'#e74c3c');return;}
   // Sauvegarder dans Supabase base commune
+  var savedCommon=false;
   if(supabase){
     var slug=name.toLowerCase().replace(/[^a-z0-9]/g,'_').substring(0,40)+'_'+Date.now()%9999;
-    await supabase.from('aliments').insert({
-      name:slug,name_fr:name,kcal:kcal,prot:prot,carbs:carbs,fat:fat,
-      fibres:0,cat:'user',source:'user',barcode:_pendingBarcode
-    });
+    try{
+      var ins=await supabase.from('aliments').insert({
+        name:slug,name_fr:name,kcal:kcal,prot:prot,carbs:carbs,fat:fat,
+        fibres:0,cat:'user',source:'user',barcode:_pendingBarcode
+      });
+      savedCommon=!ins.error;
+    }catch(e){savedCommon=false;}
   }
   // Ajouter au repas
   _pendingScannedFood={id:90000+Date.now()%999999,name:name,cat:'User',kcal:kcal,prot:prot,carbs:carbs,fat:fat};
   addScannedFood();
-  toast('✅ Ajouté à la base commune !','#2ecc71');
+  if(savedCommon)toast('✅ Ajouté à la base commune !','#2ecc71');
+  else toast('✅ Ajouté au repas (pas enregistré dans la base commune)','#f39c12');
+}
+
+// Contrôle de cohérence d'un produit (valeurs pour 100 g). Renvoie un message d'erreur ou null.
+function _checkMacros(k,p,c,f){
+  if(k<0||p<0||c<0||f<0)return 'Les valeurs ne peuvent pas être négatives';
+  if(k>900)return 'Maximum 900 kcal pour 100 g';
+  if(p+c+f>100)return 'Protéines + glucides + lipides dépassent 100 g pour 100 g';
+  var calc=4*p+4*c+9*f;
+  var tol=Math.max(40,k*0.25);
+  // Boissons alcoolisées : l'alcool apporte des calories hors macros (7 kcal/g)
+  var alcoolOk=(p+c+f<=20)&&(k>calc)&&(k-calc<=250);
+  if(Math.abs(k-calc)>tol&&!alcoolOk)
+    return 'Les calories ('+Math.round(k)+') ne collent pas avec les macros (≈ '+Math.round(calc)+' kcal). Vérifie l\'étiquette (valeurs pour 100 g)';
+  return null;
 }
 
 function addScannedFood(){
