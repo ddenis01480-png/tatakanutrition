@@ -14,7 +14,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"/>
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png"/>
 <title>Tatanka Nutrition</title>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js" defer></script>
 <script async src="https://js.stripe.com/v3/"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -847,31 +847,39 @@ function openScanner(mealKey){
   document.getElementById('scanner-result').classList.remove('show');
   startHtml5Qr();
 }
+// Scanner code-barres : caméra native + moteur ZXing (WebAssembly)
+// Sur Android/Chrome on utilise le lecteur intégré du téléphone ; sur iPhone
+// (Safari n'en a pas) on utilise ZXing-wasm, bien plus fiable que l'ancien moteur.
+var _scanStream=null,_scanTimer=null,_scanBusy=false,_scanDetector=null;
+function _getDetector(){
+  var fmts=['ean_13','ean_8','upc_a','upc_e'];
+  if(_scanDetector)return Promise.resolve(_scanDetector);
+  var Native=window.BarcodeDetector;
+  var p=(Native&&Native.getSupportedFormats)?Native.getSupportedFormats().catch(function(){return[];}):Promise.resolve([]);
+  return p.then(function(sup){
+    if(sup&&sup.indexOf('ean_13')>=0){_scanDetector=new Native({formats:fmts});}
+    else if(window.BarcodeDetectionAPI&&window.BarcodeDetectionAPI.BarcodeDetector){
+      _scanDetector=new window.BarcodeDetectionAPI.BarcodeDetector({formats:fmts});
+    }
+    return _scanDetector;
+  });
+}
+function _stopScanCamera(){
+  if(_scanTimer){clearInterval(_scanTimer);_scanTimer=null;}
+  if(_scanStream){_scanStream.getTracks().forEach(function(t){try{t.stop();}catch(e){}});_scanStream=null;}
+  _scanBusy=false;
+}
 function startHtml5Qr(){
-  const viewport=document.getElementById('scanner-viewport');
-  viewport.innerHTML='<div id="qr-reader" style="width:100%;height:100%"></div>';
+  var status=document.getElementById('scanner-status');
+  var viewport=document.getElementById('scanner-viewport');
+  viewport.innerHTML='<video id="scan-video" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover"></video>'
+    +'<div style="position:absolute;left:5%;right:5%;top:30%;bottom:30%;border:2px solid #ff4c00;border-radius:8px;box-shadow:0 0 0 9999px rgba(0,0,0,.35);pointer-events:none"></div>'
+    +'<div style="position:absolute;left:8%;right:8%;top:50%;height:2px;background:#ff4c00;opacity:.8;pointer-events:none"></div>';
+  var video=document.getElementById('scan-video');
 
-  // Librairie du scanner pas chargée (réseau coupé ou site unpkg injoignable)
-  if(typeof Html5Qrcode==='undefined'){
-    document.getElementById('scanner-status').textContent='❌ Scanner non chargé — vérifie ta connexion puis réessaie';
-    return;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    status.textContent='❌ Caméra non disponible sur ce navigateur';return;
   }
-
-  // Uniquement les codes-barres alimentaires (EAN/UPC) + lecteur natif du téléphone quand il existe
-  var F=window.Html5QrcodeSupportedFormats;
-  var initCfg={verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}};
-  if(F)initCfg.formatsToSupport=[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E];
-  html5QrScanner=new Html5Qrcode('qr-reader',initCfg);
-
-  // Cadre large et plat (forme d'un code-barres) au lieu d'un carré de QR code
-  function barBox(w,h){
-    var bw=Math.floor(w*0.9);
-    var bh=Math.max(80,Math.floor(Math.min(h*0.45,bw*0.5)));
-    return{width:bw,height:bh};
-  }
-  var config={fps:15,qrbox:barBox,disableFlip:false};
-  // Premier essai : caméra arrière en haute résolution (les barres fines sont mieux lues)
-  var configHD=Object.assign({},config,{videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
 
   // Vérifie la clé de contrôle EAN/UPC pour ignorer les lectures erronées
   function validEAN(c){
@@ -880,44 +888,56 @@ function startHtml5Qr(){
     d.reverse().forEach(function(n,i){s+=n*(i%2===0?3:1);});
     return (10-(s%10))%10===chk;
   }
-
-  function onSuccess(decodedText){
-    decodedText=String(decodedText).trim();
-    if(!validEAN(decodedText))return;
-    if(decodedText===lastScannedCode)return;
-    lastScannedCode=decodedText;
-    document.getElementById('scanner-status').textContent='✅ Code détecté';
-    fetchOFF(decodedText);
+  function onSuccess(code){
+    code=String(code).trim();
+    if(!validEAN(code))return;
+    if(code===lastScannedCode)return;
+    lastScannedCode=code;
+    if(navigator.vibrate)try{navigator.vibrate(60);}catch(e){}
+    status.textContent='✅ Code détecté';
+    fetchOFF(code);
   }
-  function onError(){}
 
-  // Essai avec caméra arrière, fallback sur caméra disponible (iOS)
-  html5QrScanner.start({facingMode:'environment'},configHD,onSuccess,onError)
-  .then(function(){
-    scannerActive=true;
-    document.getElementById('scanner-status').textContent='📷 Pointez sur un code-barres';
-  }).catch(function(){
-    // Fallback: laisser Html5Qrcode choisir la caméra disponible
-    Html5Qrcode.getCameras().then(function(cameras){
-      if(!cameras||cameras.length===0){
-        document.getElementById('scanner-status').textContent='❌ Aucune caméra détectée';
-        return;
-      }
-      // Préférer caméra arrière (back) sinon prendre la première
-      var cam=cameras.find(function(c){return c.label&&(c.label.toLowerCase().includes('back')||c.label.toLowerCase().includes('arrière')||c.label.toLowerCase().includes('rear'));});
-      if(!cam)cam=cameras[cameras.length-1]; // dernière = souvent arrière sur iOS
-      html5QrScanner.start(cam.id,config,onSuccess,onError)
-      .then(function(){
-        scannerActive=true;
-        document.getElementById('scanner-status').textContent='📷 Pointez sur un code-barres';
-      }).catch(function(err){
-        document.getElementById('scanner-status').textContent='❌ Caméra non disponible';
-        console.error('Scanner iOS fallback error:',err);
-      });
-    }).catch(function(err){
-      document.getElementById('scanner-status').textContent='❌ Accès caméra refusé';
-      console.error('getCameras error:',err);
+  var canvas=document.createElement('canvas');
+  var ctx=canvas.getContext('2d',{willReadFrequently:true});
+
+  navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})
+  .catch(function(){return navigator.mediaDevices.getUserMedia({audio:false,video:true});})
+  .then(function(stream){
+    if(!document.getElementById('scan-video')){stream.getTracks().forEach(function(t){t.stop();});return;}
+    _scanStream=stream;
+    video.srcObject=stream;
+    var pl=video.play();if(pl&&pl.catch)pl.catch(function(){});
+    // Mise au point continue quand le téléphone le permet
+    try{var tr=stream.getVideoTracks()[0];var caps=tr.getCapabilities?tr.getCapabilities():{};
+      if(caps.focusMode&&caps.focusMode.indexOf('continuous')>=0)tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});
+    }catch(e){}
+    status.textContent='⏳ Chargement du lecteur...';
+    return _getDetector().then(function(det){
+      if(!det){status.textContent='❌ Lecteur non chargé — vérifie ta connexion puis réessaie';return;}
+      scannerActive=true;
+      status.textContent='📷 Place le code-barres dans le cadre';
+      _scanTimer=setInterval(function(){
+        if(_scanBusy||!video.videoWidth)return;
+        _scanBusy=true;
+        // On analyse la bande centrale de l'image (là où est le cadre)
+        var vw=video.videoWidth,vh=video.videoHeight;
+        var sy=Math.floor(vh*0.25),sh=Math.floor(vh*0.5);
+        var scale=Math.min(1,1280/vw);
+        canvas.width=Math.floor(vw*scale);canvas.height=Math.floor(sh*scale);
+        ctx.drawImage(video,0,sy,vw,sh,0,0,canvas.width,canvas.height);
+        det.detect(canvas).then(function(res){
+          if(res&&res.length)onSuccess(res[0].rawValue);
+        }).catch(function(){}).then(function(){_scanBusy=false;});
+      },200);
     });
+  })
+  .catch(function(err){
+    var n=err&&err.name;
+    status.textContent=(n==='NotAllowedError'||n==='SecurityError')
+      ?'❌ Accès caméra refusé — autorise la caméra dans les réglages'
+      :'❌ Caméra non disponible';
+    console.error('Scanner error:',err);
   });
 }
 
@@ -1026,12 +1046,7 @@ function addScannedFood(){
 }
 
 function closeScanner(){
-  if(html5QrScanner){
-    html5QrScanner.stop().then(function(){
-      html5QrScanner.clear();
-      html5QrScanner=null;
-    }).catch(function(){html5QrScanner=null;});
-  }
+  _stopScanCamera();
   scannerActive=false;
   document.getElementById('scanner-modal').style.display='none';
   document.getElementById('scanner-viewport').innerHTML='';
