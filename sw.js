@@ -1,8 +1,10 @@
-const CACHE='tatanka-v82';
+const CACHE='tatanka-v83';
 const ASSETS=[
   '/',
   '/index.html',
   '/hero.jpg',
+  '/logo.png',
+  '/logo-header.png',
   'https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js'
 ];
 
