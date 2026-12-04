@@ -209,6 +209,166 @@ let scannerMealKey=null,scannerActive=false,lastScannedCode=null,_pendingScanned
 let manualMealKey=null;
 let customFoods=ls.get(CK)||[];
 
+// ─── SAUVEGARDE EN LIGNE (journal + données utilisateur) ───────────────
+// Règles : on fusionne, on n'efface jamais rien en ligne. Le plus récent gagne en cas de conflit.
+var SYNC_J_STAMP='tn_jstamp',SYNC_U_STAMP='tn_ustamp',SYNC_SENT='tn_sync_sent',SYNC_UID='tn_sync_uid';
+// Clés sauvegardées dans user_data (une section chacune)
+var SYNC_UKEYS={profile:PK,weights:WK,measures:MK,favs:FK,foodFavs:FFK,adj:AK,water:WATERK,notes:NK,customFoods:CK};
+var _syncReady=false,_syncTimer=null,_syncBusy=false,_syncState='idle',_syncMerging=false;
+(function(){
+  var _rawSet=ls.set;
+  ls.set=function(k,v){
+    if(k===SK){
+      // Note l'heure de modification de chaque journée changée
+      try{
+        var old=ls.get(SK)||{},st=ls.get(SYNC_J_STAMP)||{},now=Date.now(),ch=false;
+        Object.keys(v||{}).forEach(function(d){if(JSON.stringify(v[d])!==JSON.stringify(old[d])){st[d]=now;ch=true;}});
+        if(ch)_rawSet(SYNC_J_STAMP,st);
+      }catch(e){}
+    }
+    _rawSet(k,v);
+    var isU=false;for(var s in SYNC_UKEYS)if(SYNC_UKEYS[s]===k)isU=true;
+    if(isU&&!_syncMerging)_rawSet(SYNC_U_STAMP,Date.now());
+    if(k===SK||isU)_syncSchedule();
+  };
+})();
+function _syncBadge(state){
+  _syncState=state;
+  var el=document.getElementById('sync-badge');
+  if(!el){el=document.createElement('div');el.id='sync-badge';
+    el.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:8px;z-index:9999;font-size:10px;font-weight:700;padding:3px 8px;border-radius:10px;background:#111;border:1px solid #222;color:#888;pointer-events:none;transition:opacity .4s';
+    document.body.appendChild(el);}
+  var map={saved:['☁️ Sauvegardé','#2ecc71'],pending:['⏳ En attente','#ff8800'],offline:['⚠️ Hors ligne — sauvegarde au retour du réseau','#e74c3c']};
+  var m=map[state];if(!m){el.style.opacity=0;return;}
+  el.textContent=m[0];el.style.color=m[1];el.style.opacity=1;
+  if(state==='saved')setTimeout(function(){if(_syncState==='saved')el.style.opacity=0;},2000);
+}
+function _syncSchedule(){
+  if(!currentUser)return;
+  clearTimeout(_syncTimer);
+  _syncTimer=setTimeout(_syncFlush,2000);
+}
+function _userBlob(){
+  var b={};for(var s in SYNC_UKEYS){var v=ls.get(SYNC_UKEYS[s]);if(v!==null&&v!==undefined)b[s]=v;}
+  return b;
+}
+async function _syncFlush(){
+  if(!supabase||!currentUser||!_syncReady)return;
+  if(_syncBusy){_syncSchedule();return;}
+  if(!navigator.onLine){_syncBadge('offline');return;}
+  _syncBusy=true;
+  var sent=ls.get(SYNC_SENT)||{j:{},u:''},didSend=false;
+  try{
+    // 1) Journal : uniquement les journées modifiées depuis le dernier envoi
+    var J=ls.get(SK)||{},rows=[],newJ={};
+    Object.keys(J).forEach(function(d){
+      var s=JSON.stringify(J[d]);
+      if(s!==sent.j[d]&&/^\d{4}-\d{2}-\d{2}$/.test(d)){rows.push({user_id:currentUser.id,date:d,data:J[d],updated_at:new Date().toISOString()});newJ[d]=s;}
+    });
+    if(rows.length){_syncBadge('pending');}
+    for(var i=0;i<rows.length;i+=200){
+      var r1=await supabase.from('journal').upsert(rows.slice(i,i+200),{onConflict:'user_id,date'});
+      if(r1.error)throw r1.error;
+      didSend=true;
+    }
+    Object.assign(sent.j,newJ);
+    // 2) Données utilisateur
+    var blob=_userBlob(),bs=JSON.stringify(blob);
+    if(bs!==sent.u){
+      _syncBadge('pending');
+      var r2=await supabase.from('user_data').upsert({user_id:currentUser.id,data:blob,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+      if(r2.error)throw r2.error;
+      sent.u=bs;didSend=true;
+    }
+    ls.set(SYNC_SENT,sent);
+    if(didSend)_syncBadge('saved');else if(_syncState!=='saved')_syncBadge('idle');
+  }catch(e){
+    console.warn('Sauvegarde en ligne : nouvel essai plus tard',e);
+    ls.set(SYNC_SENT,sent);
+    _syncBadge(navigator.onLine?'pending':'offline');
+    clearTimeout(_syncTimer);_syncTimer=setTimeout(_syncFlush,30000);
+  }finally{_syncBusy=false;}
+}
+window.addEventListener('online',function(){_syncReady?_syncFlush():_syncAllFromSupabase();});
+
+// Fusion de deux objets « par jour » : on garde tout, le plus récent gagne en cas de conflit
+function _mergeByKey(local,cloud,cloudNewer){
+  var out=Object.assign({},local||{});
+  Object.keys(cloud||{}).forEach(function(k){if(!(k in out)||cloudNewer)out[k]=cloud[k];});
+  return out;
+}
+function _mergeList(local,cloud){
+  var out=(local||[]).slice(),seen={};
+  var key=function(x){return x&&typeof x==='object'?String(x.id!=null?x.id:(x.name!=null?x.name:JSON.stringify(x))):JSON.stringify(x);};
+  out.forEach(function(x){seen[key(x)]=1;});
+  (cloud||[]).forEach(function(x){if(!seen[key(x)]){out.push(x);seen[key(x)]=1;}});
+  return out;
+}
+async function _syncAllFromSupabase(){
+  if(!supabase||!currentUser)return;
+  var uid=currentUser.id;
+  try{
+    var rj=await supabase.from('journal').select('date,data,updated_at').eq('user_id',uid);
+    var ru=await supabase.from('user_data').select('data,updated_at').eq('user_id',uid).maybeSingle();
+    if(rj.error)throw rj.error;if(ru.error)throw ru.error;
+    if(!currentUser||currentUser.id!==uid)return;
+    // Téléphone utilisé avant par un AUTRE compte : on ne mélange pas ses données avec celles-ci
+    var prevUid=ls.get(SYNC_UID);
+    var otherAccount=!!(prevUid&&prevUid!==uid);
+    _syncMerging=true;
+    // Journal
+    var J=otherAccount?{}:(ls.get(SK)||{}),st=otherAccount?{}:(ls.get(SYNC_J_STAMP)||{}),sentJ={};
+    (rj.data||[]).forEach(function(row){
+      var d=typeof row.date==='string'?row.date.slice(0,10):row.date;
+      var cloudT=row.updated_at?Date.parse(row.updated_at):0;
+      if(!(d in J)||cloudT>(st[d]||0)){J[d]=row.data;sentJ[d]=JSON.stringify(row.data);}
+    });
+    // Données utilisateur
+    var cloud=(ru.data&&ru.data.data)||null;
+    var cloudT=ru.data&&ru.data.updated_at?Date.parse(ru.data.updated_at):0;
+    var localT=otherAccount?0:(ls.get(SYNC_U_STAMP)||0);
+    var cloudNewer=cloudT>localT;
+    var merged={};
+    for(var s in SYNC_UKEYS){
+      var lv=otherAccount?null:ls.get(SYNC_UKEYS[s]),cv=cloud?cloud[s]:undefined;
+      if(cv===undefined||cv===null){if(lv!==null)merged[s]=lv;continue;}
+      if(lv===null||lv===undefined){merged[s]=cv;continue;}
+      if(s==='weights'||s==='measures'||s==='water'||s==='notes')merged[s]=_mergeByKey(lv,cv,cloudNewer);
+      else if(s==='favs'||s==='foodFavs'||s==='customFoods')merged[s]=_mergeList(lv,cv);
+      else merged[s]=cloudNewer?cv:lv; // profil, ajustements : le plus récent gagne
+    }
+    // Ancien profil en ligne (prefs) si rien d'autre
+    if(!merged.profile){
+      var rp=await supabase.from('profiles').select('prefs').eq('id',uid).single();
+      if(rp.data&&rp.data.prefs)merged.profile=rp.data.prefs;
+    }
+    // Écriture locale + mise à jour de l'appli
+    ls.set(SK,J);ls.set(SYNC_J_STAMP,st);
+    for(var s2 in SYNC_UKEYS){if(merged[s2]!==undefined)ls.set(SYNC_UKEYS[s2],merged[s2]);}
+    _syncMerging=false;
+    journal=J;
+    if(merged.profile)profile=merged.profile;
+    weights=merged.weights||{};measures=merged.measures||{};
+    favs=merged.favs||[];foodFavs=merged.foodFavs||[];
+    adj=merged.adj||{adjOn:0,adjOff:0};waterLog=merged.water||{};notes=merged.notes||{};
+    customFoods=merged.customFoods||[];
+    var sent=otherAccount?{j:{},u:''}:(ls.get(SYNC_SENT)||{j:{},u:''});
+    Object.assign(sent.j,sentJ);
+    if(cloud&&JSON.stringify(_userBlob())===JSON.stringify(cloud))sent.u=JSON.stringify(cloud);
+    ls.set(SYNC_SENT,sent);
+    ls.set(SYNC_UID,uid);
+    _syncReady=true;
+    render();
+    _syncFlush(); // envoie ce que le téléphone avait en plus (premier envoi inclus)
+  }catch(e){
+    _syncMerging=false;
+    console.warn('Synchronisation : nouvel essai plus tard',e);
+    _syncBadge(navigator.onLine?'pending':'offline');
+    setTimeout(function(){if(!_syncReady)_syncAllFromSupabase();},30000);
+  }
+}
+
+
 const MEALS=[
   {key:'breakfast',label:'Petit-déjeuner',icon:'🌅'},
   {key:'lunch',label:'Déjeuner',icon:'☀️'},
@@ -701,21 +861,9 @@ async function _loadProfileDB(userId,email){
   } else { userProfile=r.data; }
 }
 async function doSignOut(){
+  try{clearTimeout(_syncTimer);await _syncFlush();}catch(e){}
+  _syncReady=false;
   if(supabase)await supabase.auth.signOut();
-}
-function _syncAllFromSupabase(){
-  if(!supabase||!currentUser)return;
-  // Journal
-  supabase.from('journal').select('date,data').eq('user_id',currentUser.id).then(function(r){
-    if(r.data&&r.data.length){
-      r.data.forEach(function(row){if(!journal[row.date])journal[row.date]=row.data;});
-      ls.set(SK,journal);render();
-    }
-  });
-  // Profil prefs
-  supabase.from('profiles').select('prefs').eq('id',currentUser.id).single().then(function(r){
-    if(r.data&&r.data.prefs){profile=r.data.prefs;ls.set(PK,profile);render();}
-  });
 }
 
 // ─── STRIPE ────────────────────────────────────────────────
