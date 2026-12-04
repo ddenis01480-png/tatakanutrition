@@ -482,8 +482,9 @@ function calcMacros(p){
   let kWeek=p.objectif==='prise'?tdee*7+400*nbOn:p.objectif==='seche'?tdee*7*0.82:p.objectif==='recompo'?tdee*7*0.92:tdee*7;
   const kOff=Math.min(bmr*af,(kWeek/7)*0.88);
   const kOn=nbOn>0?(kWeek-kOff*nbOff)/nbOn:kWeek/7;
-  const kcalOn=Math.round(kOn)+(adj.adjOn||0);
-  const kcalOff=Math.round(kOff)+(adj.adjOff||0);
+  const aa=p.adaptAdj||0; // ajustement automatique accepté (Premium)
+  const kcalOn=Math.round(kOn)+(adj.adjOn||0)+aa;
+  const kcalOff=Math.round(kOff)+(adj.adjOff||0)+aa;
   const protKcal=prot*4,fatKcal=fat*9;
   return{tdee:Math.round(tdee),kcalOn,kcalOff,prot,fat,
     glucOn:Math.max(20,Math.round((kcalOn-protKcal-fatKcal)/4)),
@@ -1984,6 +1985,112 @@ function trendVerdict(obj,slope,trend){
   return[slope>0?'⚠️ Tu prends du poids':'⚠️ Tu perds du poids','#ff8800'];
 }
 
+// ─── OBJECTIF ADAPTATIF (Premium) ──────────────────────────
+// Calcule la vraie dépense à partir de ce qui est mangé et de la tendance de poids,
+// puis propose un ajustement (max ±150 kcal/semaine) selon l'objectif.
+const ADAPT_RATE={seche:-0.75,prise:0.35,recompo:-0.15,maintien:0}; // % du poids / semaine
+function calcAdaptive(){
+  const r={ready:false,missing:[]};
+  if(!profile)return r;
+  const m=calcMacros(profile);if(!m)return r;
+  const DAY=86400000;
+  const end=new Date(todayStr()+'T12:00:00Z').getTime()-DAY; // hier (aujourd'hui pas fini)
+  let start=end-20*DAY; // 21 jours
+  const since=profile.adaptSince;
+  if(since){const s=new Date(since+'T12:00:00Z').getTime();if(s>start)start=s;}
+  const nbDays=Math.round((end-start)/DAY)+1;
+  const toDs=x=>new Date(x).toISOString().slice(0,10);
+  let sum=0,full=0;
+  for(let x=start;x<=end;x+=DAY){
+    const ds=toDs(x);const k=totals(ds).kcal;
+    const tgt=isOn(ds)?m.kcalOn:m.kcalOff;
+    if(k>0&&k>=tgt*0.6){sum+=k;full++;}
+  }
+  const WT=calcWeightTrend();
+  r.nbDays=nbDays;r.full=full;r.pesees=WT.nbPesees;
+  if(nbDays<14)r.missing.push('Recul : '+nbDays+'/14 jours'+(since?' depuis le changement d\'objectif':''));
+  if(full<10)r.missing.push('Jours bien remplis : '+full+'/10');
+  if(!WT.ready)r.missing.push('Pesées sur 14 jours : '+WT.nbPesees+'/6');
+  // Pente du poids sur la période : droite tracée à travers les pesées (plus juste que la moyenne lissée, qui réagit en retard)
+  const pts=[];
+  for(let x=start;x<=end;x+=DAY){const w=parseFloat(weights[toDs(x)]);if(w>0)pts.push([(x-start)/DAY,w]);}
+  if(pts.length<6&&WT.ready)r.missing.push('Pesées sur la période : '+pts.length+'/6');
+  if(r.missing.length)return r;
+  const n=pts.length,mx=pts.reduce((s,p)=>s+p[0],0)/n,my=pts.reduce((s,p)=>s+p[1],0)/n;
+  const sxx=pts.reduce((s,p)=>s+(p[0]-mx)**2,0),sxy=pts.reduce((s,p)=>s+(p[0]-mx)*(p[1]-my),0);
+  if(sxx<=0){r.missing.push('Pesées trop rapprochées');return r;}
+  const slopeDay=sxy/sxx; // kg par jour
+  const t1=WT.trendNow||my;
+  const avgIntake=sum/full;
+  const tdeeReal=avgIntake-slopeDay*7700;
+  if(tdeeReal<1200||tdeeReal>6000){r.missing.push('Données incohérentes (journal incomplet ?)');return r;}
+  const obj=profile.objectif||'maintien';
+  const kgWeek=(ADAPT_RATE[obj]||0)/100*t1;
+  const targetKcal=tdeeReal+kgWeek*7700/7;
+  const curAvg=(m.kcalOn*m.nbOn+m.kcalOff*m.nbOff)/7;
+  const diff=targetKcal-curAvg;
+  let step=0;
+  if(Math.abs(diff)>=100)step=Math.round(Math.max(-150,Math.min(150,diff))/50)*50;
+  Object.assign(r,{ready:true,avgIntake:Math.round(avgIntake),tdeeReal:Math.round(tdeeReal),tdeeFormula:m.tdee,
+    targetKcal:Math.round(targetKcal),curAvg:Math.round(curAvg),diff:Math.round(diff),step,obj,manual:!!(m.manual)});
+  return r;
+}
+function acceptAdaptive(step){
+  if(!profile||!isPremium())return;
+  profile.adaptAdj=(profile.adaptAdj||0)+step;
+  const d=new Date();d.setDate(d.getDate()+7);profile.adaptNext=d.toISOString().slice(0,10);
+  ls.set(PK,profile);render();
+  toast('✅ Objectif ajusté de '+(step>0?'+':'')+step+' kcal/jour','#2ecc71');
+}
+function laterAdaptive(){
+  if(!profile)return;
+  const d=new Date();d.setDate(d.getDate()+7);profile.adaptNext=d.toISOString().slice(0,10);
+  ls.set(PK,profile);render();
+}
+function resetAdaptive(){
+  if(!profile)return;
+  profile.adaptAdj=0;profile.adaptNext=null;ls.set(PK,profile);render();
+  toast('↺ Ajustement automatique remis à zéro','#555');
+}
+function renderAdaptiveCard(){
+  const head='<div class="ct">🎯 AJUSTEMENT DE LA SEMAINE <span style="color:#9b59b6;font-size:9px">👑 PREMIUM</span></div>';
+  if(!isPremium()){
+    return `<div class="card" style="padding:12px 14px;margin-bottom:10px;border-color:#9b59b633">${head}
+      <div style="font-size:11px;color:#888;line-height:1.5">L'appli calcule ta <b style="color:#eee">vraie dépense</b> à partir de ce que tu manges et de ta tendance de poids, puis ajuste ton objectif chaque semaine pour rester dans le rythme.</div>
+      <div style="font-size:11px;color:#9b59b6;font-weight:700;margin-top:8px">👑 Disponible avec Premium</div>
+    </div>`;
+  }
+  const A=calcAdaptive();
+  const aa=(profile&&profile.adaptAdj)||0;
+  const cur=aa?`<div style="font-size:10px;color:#555;margin-top:8px">Ajustement auto en cours : <b style="color:${aa>0?'#2ecc71':'#e74c3c'}">${aa>0?'+':''}${aa} kcal/jour</b></div>`:'';
+  let body;
+  if(!A.ready){
+    body=`<div style="font-size:11px;color:#888;line-height:1.6">Il me faut un peu plus de données pour calculer ta vraie dépense :<br>${A.missing.map(x=>'• '+x).join('<br>')}</div>`;
+  }else{
+    const fmt=n=>n.toLocaleString('fr-FR');
+    const comp=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+        <div style="background:#111;border-radius:4px;padding:8px;text-align:center"><div style="font-size:8px;color:#555">DÉPENSE RÉELLE</div><div style="font-size:18px;font-weight:900;color:#eee">${fmt(A.tdeeReal)}</div><div style="font-size:8px;color:#444">kcal/jour</div></div>
+        <div style="background:#111;border-radius:4px;padding:8px;text-align:center"><div style="font-size:8px;color:#555">FORMULE</div><div style="font-size:18px;font-weight:900;color:#555">${fmt(A.tdeeFormula)}</div><div style="font-size:8px;color:#444">kcal/jour</div></div>
+      </div>`;
+    const waitUntil=profile.adaptNext&&profile.adaptNext>todayStr();
+    if(A.step===0){
+      body=comp+`<div style="font-size:12px;font-weight:700;color:#2ecc71">✅ Rien à changer : ton objectif colle à ta vraie dépense.</div>`;
+    }else if(waitUntil){
+      body=comp+`<div style="font-size:11px;color:#888">Prochain point le <b style="color:#eee">${fmtD(profile.adaptNext)}</b>. Laisse le temps au dernier ajustement d'agir.</div>`;
+    }else if(A.manual){
+      body=comp+`<div style="font-size:12px;color:#ffd60a;font-weight:700">Suggestion : ${A.step>0?'+':''}${A.step} kcal/jour</div><div style="font-size:10px;color:#555;margin-top:4px">Tu es en mode manuel : ajuste toi-même tes calories ON/OFF.</div>`;
+    }else{
+      body=comp+`<div style="font-size:13px;font-weight:900;color:${A.step>0?'#2ecc71':'#ff8800'};margin-bottom:4px">Proposition : ${A.step>0?'+':''}${A.step} kcal/jour</div>
+        <div style="font-size:10px;color:#555;margin-bottom:10px">Uniquement sur les glucides · réparti sur jours ON et OFF</div>
+        <div style="display:flex;gap:8px">
+          <button onclick="acceptAdaptive(${A.step})" style="flex:1;background:#ff4c00;border:none;border-radius:4px;color:#fff;font-weight:900;padding:11px;font-size:13px;cursor:pointer">Accepter</button>
+          <button onclick="laterAdaptive()" style="background:none;border:1px solid #333;border-radius:4px;color:#888;padding:11px 14px;font-size:12px;cursor:pointer">Plus tard</button>
+        </div>`;
+    }
+  }
+  return `<div class="card" style="padding:12px 14px;margin-bottom:10px;border-color:#9b59b633">${head}${body}${cur}</div>`;
+}
+
 function renderH(){
   const m=profile?calcMacros(profile):null;
   // Gratuit = 30 jours max
@@ -2148,6 +2255,7 @@ function renderH(){
       <div style="font-size:9px;color:#444;margin-top:6px">Moyenne lissée : gomme les variations d'eau d'un jour à l'autre.</div>
     </div>`;
   }
+  html+=renderAdaptiveCard();
 
   // Bilan sèche — si au moins 2 points de poids + MG
   const bilanDays=days.filter(d=>{
@@ -2454,6 +2562,7 @@ function renderP(){
     html+=`<div class="card">
       <div class="ct">Ajustement calories <span style="color:#ffd60a;font-size:9px">GLUCIDES UNIQUEMENT</span></div>
       <div style="font-size:10px;color:#444;margin-bottom:14px">Protéines et lipides fixes. Paliers de 100 kcal.</div>
+      ${(profile&&profile.adaptAdj)?`<div style="display:flex;align-items:center;justify-content:space-between;background:#140a1a;border:1px solid #9b59b633;border-radius:4px;padding:8px 10px;margin-bottom:14px"><div style="font-size:11px;color:#9b59b6">🎯 Ajustement auto : <b>${profile.adaptAdj>0?'+':''}${profile.adaptAdj} kcal/j</b></div><button onclick="resetAdaptive()" style="background:none;border:1px solid #333;border-radius:4px;color:#888;padding:4px 8px;font-size:10px;cursor:pointer">↺ Zéro</button></div>`:''}
       <div style="margin-bottom:14px">
         <div style="font-size:11px;color:#ff4c00;font-weight:700;margin-bottom:8px">🔥 JOUR ON</div>
         <div style="display:flex;align-items:center;gap:10px">
@@ -2569,7 +2678,7 @@ function _syncInputsToProfile(){
   if(pg)profile.genre=pg;if(pac)profile.activite=pac;
   if(pwt&&+pwt>0)profile.waterTarget=+pwt;
 }
-function setObjP(o){_syncInputsToProfile();profile.objectif=o;ls.set(PK,profile);render();}
+function setObjP(o){_syncInputsToProfile();if(profile.objectif!==o){profile.adaptAdj=0;profile.adaptSince=todayStr();profile.adaptNext=null;}profile.objectif=o;ls.set(PK,profile);render();}
 function togDayP(i){_syncInputsToProfile();profile.planning=[...profile.planning];profile.planning[i]=profile.planning[i]?0:1;ls.set(PK,profile);render();}
 function togManualMode(){
   // Lire les inputs seulement si on est sur l'onglet profil
