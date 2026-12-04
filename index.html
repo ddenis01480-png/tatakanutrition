@@ -2306,12 +2306,13 @@ function renderP(){
     </div>
     <div style="margin-bottom:10px"><label>Activité</label>
       <select class="sel" id="pac" onchange="saveP()">
-        <option value="sed" ${p.activite==='sed'?'selected':''}>Sédentaire (×1.2)</option>
-        <option value="light" ${p.activite==='light'?'selected':''}>Légère (×1.375)</option>
-        <option value="mod" ${p.activite==='mod'?'selected':''}>Modérée (×1.55)</option>
-        <option value="active" ${p.activite==='active'?'selected':''}>Active (×1.725)</option>
-        <option value="vactive" ${p.activite==='vactive'?'selected':''}>Très active (×1.9)</option>
+        <option value="sed" ${p.activite==='sed'?'selected':''}>Sédentaire — bureau, peu ou pas de sport</option>
+        <option value="light" ${p.activite==='light'?'selected':''}>Légère — bureau + 1 à 3 séances/sem</option>
+        <option value="mod" ${p.activite==='mod'?'selected':''}>Modérée — bureau + 4 à 7 séances/sem</option>
+        <option value="active" ${p.activite==='active'?'selected':''}>Active — travail physique + 3 à 5 séances/sem</option>
+        <option value="vactive" ${p.activite==='vactive'?'selected':''}>Très active — travail physique dur + sport tous les jours</option>
       </select>
+      <div style="font-size:10px;color:#666;margin-top:5px;line-height:1.5">Compte toute ta journée, entraînement compris. Travail debout toute la journée = un cran au-dessus. <b style="color:#888">En cas de doute, choisis le niveau en dessous.</b></div>
     </div>
     <div style="margin-bottom:10px"><label>Objectif eau / jour (ml)</label>
       <input class="inp" id="pwt" type="number" inputmode="numeric" value="${esc(String(p.waterTarget||3000))}" placeholder="3000">
