@@ -1678,6 +1678,55 @@ const PLAN_LISTS={
   carbExtra:{all:[79]}
 };
 let _planSel={};
+// ── Habitudes : aliments que l'utilisateur mange le plus (28 jours), compatibles avec le bloc et le régime
+const PLAN_EXCL={
+  vege:/poulet|boeuf|bœuf|porc|jambon|dinde|veau|agneau|thon|saumon|poisson|cabillaud|colin|tilapia|crevette|moule|sardine|maquereau|lardon|bacon|saucisse|saucisson|chorizo|merguez|kebab|steak|viande|canard|lapin/i,
+  sansporc:/porc|jambon|lardon|bacon|saucisse|saucisson|chorizo|rillette/i,
+  sanslactose:/lait|fromage|yaourt|yogourt|skyr|whey|cas[eé]ine|beurre|cr[eè]me|mozzarella|emmental|parmesan|ricotta|cottage|feta|comt[eé]/i
+};
+function _planFits(f,list,regime){
+  if(!f||!(f.kcal>0)||f.estime)return false;
+  if(PLAN_EXCL[regime]&&PLAN_EXCL[regime].test(f.name))return false;
+  if(regime==='vege'&&(f.cat==='Viandes'||f.cat==='Poissons'))return false;
+  if(regime==='sanslactose'&&f.cat==='Laitiers')return false;
+  const pK=f.prot*4/f.kcal,cK=f.carbs*4/f.kcal,fK=f.fat*9/f.kcal;
+  const powder=/^Suppl/.test(f.cat||'')||/poudre/i.test(f.name);
+  if(list==='protMain')return pK>=0.55&&!powder;
+  if(list==='protBreak'||list==='protSnack')return pK>=0.55;
+  if(list==='carbMain'||list==='carbBreak'||list==='carbPre')return cK>=0.6&&fK<=0.25&&f.cat!=='Fruits'&&f.cat!=='Legumes'||(list==='carbPre'&&f.cat==='Fruits');
+  if(list==='fruit')return f.cat==='Fruits';
+  if(list==='veg')return f.cat==='Legumes';
+  if(list==='fatMain'||list==='fatSnack')return fK>=0.6;
+  return false;
+}
+let _planHabCache=null;
+function _planHabits(){
+  if(_planHabCache)return _planHabCache;
+  const res={};const days=Object.keys(journal).sort().reverse().slice(0,28);
+  days.forEach(d=>{const day=journal[d]||{};MEALS.forEach(m=>{(day[m.key]||[]).forEach(e=>{
+    if(!e||!(e.grams>0))return;
+    const name=String(e.name||'').replace(/ ≈$/,'').trim();if(!name)return;
+    let f=DB.find(x=>x.id===e.foodId)||DB.find(x=>x.name===name);
+    if(!f)f={id:'j:'+name,name,cat:'Habitude',kcal:Math.round(e.kcal/e.grams*100),prot:+(e.prot/e.grams*100).toFixed(1),carbs:+(e.carbs/e.grams*100).toFixed(1),fat:+(e.fat/e.grams*100).toFixed(1)};
+    const r=res[name]||(res[name]={food:f,byMeal:{},total:0});
+    r.byMeal[m.key]=(r.byMeal[m.key]||0)+1;r.total++;
+  });});});
+  return(_planHabCache=res);
+}
+// Repas équivalents pour lire les habitudes (le plan peut renommer un repas en « après training »)
+const PLAN_MEAL_ALIAS={postworkout:['postworkout','dinner','lunch'],preworkout:['preworkout','snack2','snack1'],snack1:['snack1','snack2'],snack2:['snack2','snack1']};
+function _planOpts(list,regime,key){
+  const base=_planList(list,regime);
+  const H=_planHabits(),meals=PLAN_MEAL_ALIAS[key]||[key];
+  const hab=Object.values(H).filter(h=>_planFits(h.food,list,regime))
+    .map(h=>({f:h.food,m:meals.reduce((s,mk)=>s+(h.byMeal[mk]||0),0),t:h.total}))
+    .filter(x=>x.m>=2) // mangé au moins 2 fois à ce repas sur 4 semaines
+    .sort((a,b)=>(b.m*3+b.t)-(a.m*3+a.t)).slice(0,3).map(x=>x.f);
+  const out=[],seen=new Set();
+  [...hab,...base].forEach(f=>{const n=f.name.toLowerCase();if(!seen.has(n)){seen.add(n);out.push(f);}});
+  return out;
+}
+function _planSavedSel(){return(profile&&profile.plan&&profile.plan.sel)||{};}
 function _planList(type,regime){
   const L=PLAN_LISTS[type];const ids=L.all||L[regime==='sansporc'?'classique':regime]||L.classique;
   return ids.map(id=>DB.find(f=>f.id===id)).filter(Boolean);
@@ -1695,7 +1744,8 @@ const _r5=g=>Math.max(0,Math.round(g/5)*5);
 function _planMeal(slot,tP,tC,tF,regime){
   const [key,time,role]=slot;
   const blocks=_planBlocks(key,role,regime).map(([kind,list,fixedG])=>{
-    const opts=_planList(list,regime);const sel=(_planSel[key+'|'+list]||0)%Math.max(1,opts.length);
+    const opts=_planOpts(list,regime,key);const saved=_planSavedSel()[key+'|'+list];
+    let sel=saved?opts.findIndex(o=>o.name===saved):0;if(sel<0)sel=0;
     return{kind,list,opts,sel,food:opts[sel],fixedG,g:fixedG||0};
   }).filter(b=>b.food);
   const sum=(n,skip)=>blocks.reduce((s,b)=>b===skip?s:s+b.food[n]*b.g/100,0);
@@ -1729,7 +1779,7 @@ function _planMeal(slot,tP,tC,tF,regime){
       xb.g=Math.max(0,(tC-sum('carbs',xb))/ex.carbs*100);}
   }
   blocks.forEach(b=>{if(!b.fixedG)b.g=_r5(b.g);});
-  const items=blocks.filter(b=>b.g>0);
+  const items=blocks.filter(b=>b.g>=10||(b.kind==='fat'&&b.g>0)); // pas de miettes
   const tot={kcal:0,prot:0,carbs:0,fat:0};
   items.forEach(b=>{const v=mc(b.food,b.g);tot.kcal+=v.kcal;tot.prot+=v.prot;tot.carbs+=v.carbs;tot.fat+=v.fat;});
   const meal=MEALS.find(m=>m.key===key)||{label:key,icon:'🍽️'};
@@ -1754,11 +1804,18 @@ function _planFmtItem(b){
   if(b.food.cat==='Suppl. Proteines')extra=' <span style="color:#555">(≈ '+Math.round(b.g/30*10)/10+' dose)</span>';
   return b.g+' g '+esc(b.food.name)+extra;
 }
-function planSwap(key,list){_planSel[key+'|'+list]=(_planSel[key+'|'+list]||0)+1;renderPlan();}
+function planSwap(key,list){
+  if(!profile)return;const S=_planSettings();
+  const opts=_planOpts(list,S.regime,key);if(opts.length<2)return;
+  const cur=_planSavedSel()[key+'|'+list];let i=opts.findIndex(o=>o.name===cur);if(i<0)i=0;
+  const next=opts[(i+1)%opts.length];
+  profile.plan=Object.assign({},S,{sel:Object.assign({},_planSavedSel(),{[key+'|'+list]:next.name})});
+  ls.set(PK,profile);renderPlan();
+}
 function planSet(field,val){
   if(!profile)return;
   profile.plan=Object.assign({},_planSettings(),{[field]:field==='nbRepas'?+val:val});
-  _planSel={};ls.set(PK,profile);renderPlan();
+  ls.set(PK,profile);renderPlan();
 }
 function planAddMeal(key){
   const P=buildPlan(date);if(!P)return;
@@ -1772,7 +1829,7 @@ function openPlan(){
   if(!ov){ov=document.createElement('div');ov.id='plan-ov';
     ov.style.cssText='position:fixed;inset:0;z-index:5000;background:#000;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 90px';
     document.body.appendChild(ov);}
-  ov.style.display='block';_planSel={};renderPlan();
+  ov.style.display='block';_planHabCache=null;renderPlan();
 }
 function closePlan(){const ov=document.getElementById('plan-ov');if(ov)ov.style.display='none';render();}
 function renderPlan(){
