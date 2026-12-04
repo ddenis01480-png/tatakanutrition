@@ -1636,6 +1636,190 @@ function copierJour(fromDs){
 
 
 // ─── ACCUEIL ───────────────────────────────────────────────
+// ─── PLAN ALIMENTAIRE (Premium) ────────────────────────────
+// Construit une journée type à partir des macros du jour, avec équivalences.
+const PLAN_DEF={heure:'soir',nbRepas:4,regime:'classique'};
+const PLAN_HEURES={matin:'Matin (≈7h)',midi:'Midi (≈12h)',aprem:'Fin d\'après-midi (≈17h)',soir:'Soir (≈19h)'};
+const PLAN_REGIMES={classique:'Classique',sansporc:'Sans porc',vege:'Végétarien',sanslactose:'Sans lactose'};
+// Créneaux [clé repas, heure, rôle] — rôle : main / pre / post / snack
+const PLAN_ON={
+  matin:{3:[['postworkout','8:30','post'],['lunch','12:30','main'],['dinner','19:30','main']],
+         4:[['preworkout','6:15','pre'],['postworkout','8:30','post'],['lunch','12:30','main'],['dinner','19:30','main']],
+         5:[['preworkout','6:15','pre'],['postworkout','8:30','post'],['lunch','12:30','main'],['snack2','16:30','snack'],['dinner','19:30','main']]},
+  midi:{3:[['breakfast','7:30','main'],['postworkout','13:30','post'],['dinner','19:30','main']],
+        4:[['breakfast','7:30','main'],['preworkout','10:30','pre'],['postworkout','13:30','post'],['dinner','19:30','main']],
+        5:[['breakfast','7:30','main'],['preworkout','10:30','pre'],['postworkout','13:30','post'],['snack2','16:30','snack'],['dinner','19:30','main']]},
+  aprem:{3:[['breakfast','7:30','main'],['lunch','12:30','main'],['postworkout','19:00','post']],
+         4:[['breakfast','7:30','main'],['lunch','12:30','main'],['preworkout','15:30','pre'],['postworkout','19:00','post']],
+         5:[['breakfast','7:30','main'],['lunch','12:30','main'],['preworkout','15:30','pre'],['postworkout','18:45','post'],['dinner','20:45','main']]},
+  soir:{3:[['breakfast','7:30','main'],['lunch','12:30','main'],['postworkout','20:45','post']],
+        4:[['breakfast','7:30','main'],['lunch','12:30','main'],['preworkout','17:30','pre'],['postworkout','20:45','post']],
+        5:[['breakfast','7:30','main'],['snack1','10:30','snack'],['lunch','12:30','main'],['preworkout','17:30','pre'],['postworkout','20:45','post']]}
+};
+const PLAN_OFF={3:[['breakfast','7:30','main'],['lunch','12:30','main'],['dinner','19:30','main']],
+  4:[['breakfast','7:30','main'],['lunch','12:30','main'],['snack2','16:30','snack'],['dinner','19:30','main']],
+  5:[['breakfast','7:30','main'],['snack1','10:30','snack'],['lunch','12:30','main'],['snack2','16:30','snack'],['dinner','19:30','main']]};
+// Poids de répartition par rôle (protéines, glucides, lipides)
+const PLAN_W={on:{main:[1,0.9,1.3],pre:[0.6,1.1,0.2],post:[1.2,1.7,0.5],snack:[0.7,0.6,0.9]},
+              off:{main:[1,1,1],pre:[0.6,0.8,0.5],post:[1,1,1],snack:[0.7,0.6,0.9]}};
+// Listes d'équivalences (id des aliments de la base) par type de bloc et par régime
+const PLAN_LISTS={
+  protMain:{classique:[1,4,24,5,20,9],vege:[41,40,48,143],sanslactose:[1,4,24,5,20,9]},
+  protBreak:{classique:[47,43,140,40],vege:[47,43,143,40],sanslactose:[201,41,143,40]},
+  protSnack:{classique:[140,47,48,43],vege:[143,47,48,140],sanslactose:[143,201,41]},
+  carbMain:{classique:[60,62,63,65,66,68],vege:[72,73,68,74,60,63],sanslactose:[60,62,63,65,66,68]},
+  carbBreak:{all:[67,69,76]},
+  carbPre:{all:[100,79,76,67]},
+  veg:{all:[80,82,83,81]},
+  fruit:{all:[101,100,104,103]},
+  fatMain:{all:[120,121,127]},
+  fatSnack:{all:[124,122,126]},
+  protExtra:{classique:[140],vege:[143],sanslactose:[201]},
+  carbExtra:{all:[79]}
+};
+let _planSel={};
+function _planList(type,regime){
+  const L=PLAN_LISTS[type];const ids=L.all||L[regime==='sansporc'?'classique':regime]||L.classique;
+  return ids.map(id=>DB.find(f=>f.id===id)).filter(Boolean);
+}
+function _planSettings(){return Object.assign({},PLAN_DEF,(profile&&profile.plan)||{});}
+function _planBlocks(key,role,regime){
+  const isBreak=key==='breakfast';
+  if(role==='pre')return[['carb','carbPre'],['prot','protSnack']];
+  if(role==='snack')return[['prot','protSnack'],['carb','fruit'],['fat','fatSnack']];
+  if(isBreak)return[['prot','protBreak'],['carb','carbBreak'],['fixed','fruit',130],['fat','fatSnack']];
+  return[['prot','protMain'],['carb','carbMain'],['fixed','veg',200],['fat','fatMain']];
+}
+const _r5=g=>Math.max(0,Math.round(g/5)*5);
+// Calcule les grammes d'un repas pour atteindre ses cibles P/G/L
+function _planMeal(slot,tP,tC,tF,regime){
+  const [key,time,role]=slot;
+  const blocks=_planBlocks(key,role,regime).map(([kind,list,fixedG])=>{
+    const opts=_planList(list,regime);const sel=(_planSel[key+'|'+list]||0)%Math.max(1,opts.length);
+    return{kind,list,opts,sel,food:opts[sel],fixedG,g:fixedG||0};
+  }).filter(b=>b.food);
+  const sum=(n,skip)=>blocks.reduce((s,b)=>b===skip?s:s+b.food[n]*b.g/100,0);
+  const P=blocks.find(b=>b.kind==='prot'),C=blocks.find(b=>b.kind==='carb'),F=blocks.find(b=>b.kind==='fat');
+  // Légumes / fruit : quantité réduite si leurs glucides dépassent ce que le repas permet
+  blocks.filter(b=>b.kind==='fixed').forEach(b=>{
+    const c=b.food.carbs*b.g/100,max=tC*0.6;
+    if(c>max&&b.food.carbs>0){const min=b.list==='veg'?100:0;b.g=Math.max(min,_r5(max/b.food.carbs*100));}
+  });
+  for(let it=0;it<3;it++){
+    if(P&&P.food.prot>0)P.g=Math.max(0,(tP-sum('prot',P))/P.food.prot*100);
+    if(C&&C.food.carbs>0)C.g=Math.max(0,(tC-sum('carbs',C))/C.food.carbs*100);
+    if(F&&F.food.fat>0)F.g=Math.max(0,(tF-sum('fat',F))/F.food.fat*100);
+  }
+  // Quantités réalistes : au-delà, le reste des protéines vient d'une dose de poudre
+  const capP=P?({Laitiers:300,Viandes:250,Poissons:250}[P.food.cat]||(P.food.id===41?300:P.food.id===40?200:0)):0;
+  if(P&&capP&&P.g>capP){
+    const ex=_planList('protExtra',regime)[0];
+    if(ex){P.g=capP;const xb={kind:'extra',list:'protExtra',opts:[ex],sel:0,food:ex,g:0};blocks.splice(1,0,xb);
+      for(let it=0;it<3;it++){
+        xb.g=Math.max(0,(tP-sum('prot',xb))/ex.prot*100);
+        if(C&&C.food.carbs>0)C.g=Math.max(0,(tC-sum('carbs',C))/C.food.carbs*100);
+        if(F&&F.food.fat>0)F.g=Math.max(0,(tF-sum('fat',F))/F.food.fat*100);
+      }}
+  }
+  if(C&&C.list==='fruit')C.g=Math.min(C.g,300);
+  // Fruit avant l'entraînement plafonné à 250 g : le reste en galettes de riz
+  if(C&&C.list==='carbPre'&&C.food.cat==='Fruits'&&C.g>250){
+    const ex=_planList('carbExtra',regime)[0];
+    if(ex){C.g=250;const xb={kind:'extra',list:'carbExtra',opts:[ex],sel:0,food:ex,g:0};blocks.push(xb);
+      xb.g=Math.max(0,(tC-sum('carbs',xb))/ex.carbs*100);}
+  }
+  blocks.forEach(b=>{if(!b.fixedG)b.g=_r5(b.g);});
+  const items=blocks.filter(b=>b.g>0);
+  const tot={kcal:0,prot:0,carbs:0,fat:0};
+  items.forEach(b=>{const v=mc(b.food,b.g);tot.kcal+=v.kcal;tot.prot+=v.prot;tot.carbs+=v.carbs;tot.fat+=v.fat;});
+  const meal=MEALS.find(m=>m.key===key)||{label:key,icon:'🍽️'};
+  return{key,time,role,label:meal.label,icon:meal.icon,items,tot};
+}
+function buildPlan(d){
+  if(!profile)return null;
+  const m=calcMacros(profile);if(!m)return null;
+  const S=_planSettings(),on=isOn(d);
+  const slots=on?(PLAN_ON[S.heure]||PLAN_ON.soir)[S.nbRepas]:PLAN_OFF[S.nbRepas];
+  const W=PLAN_W[on?'on':'off'];
+  const target={kcal:on?m.kcalOn:m.kcalOff,prot:m.prot,carbs:on?m.glucOn:m.glucOff,fat:m.fat};
+  const sw=[0,1,2].map(i=>slots.reduce((s,sl)=>s+W[sl[2]][i],0));
+  const meals=slots.map(sl=>_planMeal(sl,target.prot*W[sl[2]][0]/sw[0],target.carbs*W[sl[2]][1]/sw[1],target.fat*W[sl[2]][2]/sw[2],S.regime));
+  const tot={kcal:0,prot:0,carbs:0,fat:0};
+  meals.forEach(ml=>{for(const k in tot)tot[k]+=ml.tot[k];});
+  return{on,S,target,meals,tot};
+}
+function _planFmtItem(b){
+  let extra='';
+  if(b.food.id===40||b.food.id===42)extra=' <span style="color:#555">(≈ '+Math.max(1,Math.round(b.g/55))+' œufs)</span>';
+  if(b.food.cat==='Suppl. Proteines')extra=' <span style="color:#555">(≈ '+Math.round(b.g/30*10)/10+' dose)</span>';
+  return b.g+' g '+esc(b.food.name)+extra;
+}
+function planSwap(key,list){_planSel[key+'|'+list]=(_planSel[key+'|'+list]||0)+1;renderPlan();}
+function planSet(field,val){
+  if(!profile)return;
+  profile.plan=Object.assign({},_planSettings(),{[field]:field==='nbRepas'?+val:val});
+  _planSel={};ls.set(PK,profile);renderPlan();
+}
+function planAddMeal(key){
+  const P=buildPlan(date);if(!P)return;
+  const ml=P.meals.find(x=>x.key===key);if(!ml)return;
+  const day=getDay(date);if(!day[key])day[key]=[];
+  ml.items.forEach((b,i)=>day[key].push({id:Date.now()+i,foodId:b.food.id,name:b.food.name,grams:b.g,...mc(b.food,b.g)}));
+  saveJ();toast('✅ '+ml.label+' ajouté au journal','#2ecc71');
+}
+function openPlan(){
+  let ov=document.getElementById('plan-ov');
+  if(!ov){ov=document.createElement('div');ov.id='plan-ov';
+    ov.style.cssText='position:fixed;inset:0;z-index:5000;background:#000;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 90px';
+    document.body.appendChild(ov);}
+  ov.style.display='block';_planSel={};renderPlan();
+}
+function closePlan(){const ov=document.getElementById('plan-ov');if(ov)ov.style.display='none';render();}
+function renderPlan(){
+  const ov=document.getElementById('plan-ov');if(!ov)return;
+  const head=`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+    <div style="font-size:18px;font-weight:900;color:#eee">🍽️ MON PLAN <span style="color:#ff4c00">${fmtD(date).slice(0,10)}</span></div>
+    <button onclick="closePlan()" style="background:none;border:1px solid #333;border-radius:4px;color:#888;padding:6px 12px;font-size:13px;cursor:pointer">✕</button></div>`;
+  if(!isPremium()){
+    ov.innerHTML=head+`<div class="card" style="padding:14px;border-color:#9b59b633">
+      <div style="font-size:13px;color:#eee;font-weight:700;margin-bottom:8px">Ta journée type, calculée pour tes macros</div>
+      <div style="font-size:11px;color:#888;line-height:1.6">• Quoi manger et à quelle heure, calé sur ta séance<br>• Les quantités au gramme près<br>• Des équivalences pour varier (poulet ↔ dinde ↔ cabillaud…)<br>• Ajout au journal en un geste</div>
+      <div style="font-size:12px;color:#9b59b6;font-weight:700;margin-top:10px">👑 Disponible avec Premium</div></div>`;
+    return;
+  }
+  const P=buildPlan(date);
+  if(!P){ov.innerHTML=head+'<div class="card" style="padding:14px;font-size:12px;color:#888">Complète ton profil (poids, taille, âge) pour générer ton plan.</div>';return;}
+  const S=P.S;
+  const sel=(field,opts)=>`<select class="sel" style="font-size:12px;padding:6px" onchange="planSet('${field}',this.value)">${Object.entries(opts).map(([v,l])=>`<option value="${v}" ${String(S[field])===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
+  let html=head+`<div class="card" style="padding:10px 12px;margin-bottom:10px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+      <div><div style="font-size:9px;color:#555;margin-bottom:2px">SÉANCE</div>${sel('heure',PLAN_HEURES)}</div>
+      <div><div style="font-size:9px;color:#555;margin-bottom:2px">RÉGIME</div>${sel('regime',PLAN_REGIMES)}</div>
+      <div><div style="font-size:9px;color:#555;margin-bottom:2px">REPAS / JOUR</div>${sel('nbRepas',{3:'3 repas',4:'4 repas',5:'5 repas'})}</div>
+      <div style="display:flex;align-items:flex-end"><div style="font-size:11px;font-weight:900;color:${P.on?'#ff4c00':'#888'}">${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div></div>
+    </div></div>`;
+  P.meals.forEach(ml=>{
+    html+=`<div class="card" style="padding:12px 14px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+        <div style="font-size:13px;font-weight:900;color:#eee">${ml.icon} ${ml.label}</div>
+        <div style="font-size:12px;color:#ff4c00;font-weight:700">${ml.time.replace(':','h')}</div></div>
+      ${ml.items.map(b=>`<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #111">
+        <div style="flex:1;font-size:12px;color:#ccc">${_planFmtItem(b)}</div>
+        ${b.opts.length>1?`<button onclick="planSwap('${ml.key}','${b.list}')" style="background:#111;border:1px solid #222;border-radius:4px;color:#888;padding:3px 8px;font-size:12px;cursor:pointer">↔</button>`:''}
+      </div>`).join('')}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+        <div style="font-size:10px;color:#555">${Math.round(ml.tot.kcal)} kcal · P ${Math.round(ml.tot.prot)} · G ${Math.round(ml.tot.carbs)} · L ${Math.round(ml.tot.fat)}</div>
+        <button onclick="planAddMeal('${ml.key}')" style="background:#ff4c00;border:none;border-radius:4px;color:#fff;font-weight:900;padding:7px 10px;font-size:11px;cursor:pointer">+ Journal</button>
+      </div></div>`;
+  });
+  const t=P.tot,g=P.target;
+  const line=(l,v,tg,u)=>`<div style="text-align:center"><div style="font-size:8px;color:#555">${l}</div><div style="font-size:15px;font-weight:900;color:#eee">${Math.round(v)}${u}</div><div style="font-size:8px;color:#444">/ ${Math.round(tg)}${u}</div></div>`;
+  html+=`<div class="card" style="padding:10px;display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:10px">
+    ${line('KCAL',t.kcal,g.kcal,'')}${line('PROT.',t.prot,g.prot,'g')}${line('GLUC.',t.carbs,g.carbs,'g')}${line('LIP.',t.fat,g.fat,'g')}</div>
+    <div style="font-size:9px;color:#444;text-align:center;line-height:1.5">Plan indicatif : quantités cuites sauf mention « poudre » ou « flocons ».<br>En cas de problème médical, demande l'avis d'un professionnel de santé.</div>`;
+  ov.innerHTML=html;
+}
+
 function renderAccueil(){
   const tot=totals(date);
   const m=profile?calcMacros(profile):null;
@@ -1731,6 +1915,14 @@ function renderAccueil(){
           <div style="text-align:right;color:#5a8a4a;font-size:16px;margin-top:6px">›</div>
         </div>
 
+      </div>
+
+      <!-- Plan alimentaire -->
+      <div onclick="openPlan()" style="cursor:pointer;background:linear-gradient(135deg,#1a0a00,#0d0500);border:1px solid #ff4c0044;border-radius:12px;padding:12px 14px;margin-bottom:10px;display:flex;align-items:center;gap:12px">
+        <div style="font-size:26px">🍽️</div>
+        <div style="flex:1"><div style="font-size:13px;font-weight:900;color:#eee">Mon plan du jour</div>
+        <div style="font-size:10px;color:#a0643c">Quoi manger, combien et à quelle heure${isPremium()?'':' · 👑 Premium'}</div></div>
+        <div style="color:#ff4c00;font-size:18px">›</div>
       </div>
 
       <!-- Résumé du jour -->
