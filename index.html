@@ -2324,6 +2324,15 @@ function renderJ(){
 
         // Bloc vide : récents (sur focus) + favoris
         html+=`<div id="empty-block-${meal.key}" style="display:${showEmpty?'':'none'}">`;
+        const habits=mealHabits(meal.key);
+        if(habits.length){
+          const today=(getDay(date)[meal.key]||[]).map(e=>_baseName(e.name));
+          html+=`<div style="margin-bottom:8px">
+            <div style="font-size:9px;color:#7ec850;letter-spacing:.1em;font-weight:700;margin-bottom:6px">🔁 TES HABITUELS · UN TOUCHER POUR AJOUTER</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">${habits.map((h,i)=>{const done=today.includes(_baseName(h.label));
+              return `<button onclick="addHabit('${meal.key}',${i})" style="background:${done?'#0a1a08':'#0d0f0d'};border:1px solid ${done?'#2ecc7155':'#1a2e1a'};border-radius:16px;color:${done?'#2ecc71':'#ccc'};padding:6px 10px;font-size:11px;cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${done?'✓':'+'} ${h.g} g ${esc(String(h.label).slice(0,26))}</button>`;}).join('')}</div>
+          </div>`;
+        }
         const recentFoods=getRecentFoods();
         if(recentFoods.length>0){
           html+=`<div id="recent-block-${meal.key}" style="border:1px solid #1c1c22;border-radius:6px;overflow:hidden;margin-bottom:8px;display:none">
@@ -3504,6 +3513,30 @@ function defaultGrams(food){
   const g=lastGrams(food);
   if(g)return String(g);
   return food&&food.portion?String(food.portion.g):'100';
+}
+// Aliments habituels d'un repas : mangés au moins 2 fois à ce repas sur 4 semaines
+const _mealHabCache={};
+function mealHabits(k){
+  const days=Object.keys(journal).filter(d=>d<date).sort().reverse().slice(0,28);
+  const map={};
+  days.forEach((d,di)=>{(((journal[d]||{})[k])||[]).forEach(e=>{
+    if(!e||!(e.grams>0))return;const name=_baseName(e.name);if(!name)return;
+    const r=map[name]||(map[name]={n:0,last:e,lastIdx:di});r.n++;
+    if(di<r.lastIdx){r.last=e;r.lastIdx=di;}
+  });});
+  const list=Object.values(map).filter(r=>r.n>=2).sort((a,b)=>b.n-a.n||a.lastIdx-b.lastIdx).slice(0,6).map(r=>{
+    const e=r.last,nm=String(e.name).replace(/ ≈$/,'');
+    const f=DB.find(x=>x.id===e.foodId)||DB.find(x=>x.name===nm)||{id:e.foodId||('h:'+nm),name:nm,cat:'Habitude',
+      kcal:Math.round(e.kcal/e.grams*100),prot:+(e.prot/e.grams*100).toFixed(1),carbs:+(e.carbs/e.grams*100).toFixed(1),fat:+(e.fat/e.grams*100).toFixed(1)};
+    return{f,g:e.grams,n:r.n,label:e.name};
+  });
+  _mealHabCache[k]=list;return list;
+}
+function addHabit(k,i){
+  const h=(_mealHabCache[k]||[])[i];if(!h)return;
+  const day=getDay(date);if(!day[k])day[k]=[];
+  day[k].push({id:Date.now(),foodId:h.f.id,name:h.label,grams:h.g,...mc(h.f,h.g)});
+  saveJ();toast('✅ '+String(h.label).slice(0,22)+' ('+h.g+' g) ajouté');render();
 }
 function setGrams(k,g){const ss=SS[k];if(!ss||!ss.food)return;ss.grams=String(g);render();}
 function setPortion(k,x){const ss=SS[k];if(!ss||!ss.food||!ss.food.portion)return;ss.grams=String(Math.round(ss.food.portion.g*x));render();}
