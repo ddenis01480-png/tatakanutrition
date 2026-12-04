@@ -1,16 +1,22 @@
-const CACHE='tatanka-v83';
+const CACHE='tatanka-v84';
+// Fichiers de l'appli : indispensables, mis en cache à l'installation
 const ASSETS=[
   '/',
   '/index.html',
   '/hero.jpg',
   '/logo.png',
-  '/logo-header.png',
-  'https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js'
+  '/logo-header.png'
+];
+// Moteur du scanner (site extérieur) : mis en cache si possible, sans bloquer l'installation
+const CDN_ASSETS=[
+  'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js'
 ];
 
 self.addEventListener('install',e=>{
   e.waitUntil(
-    caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())
+    caches.open(CACHE).then(c=>
+      c.addAll(ASSETS).then(()=>Promise.all(CDN_ASSETS.map(u=>c.add(u).catch(()=>{}))))
+    ).then(()=>self.skipWaiting())
   );
 });
 
@@ -50,7 +56,7 @@ self.addEventListener('fetch',e=>{
     caches.match(e.request).then(cached=>{
       if(cached)return cached;
       return fetch(e.request).then(response=>{
-        if(response.ok&&(url.origin===self.location.origin||url.hostname.includes('cdnjs'))){
+        if(response.ok&&(url.origin===self.location.origin||url.hostname.includes('cdnjs')||url.hostname.endsWith('jsdelivr.net'))){
           const clone=response.clone();
           caches.open(CACHE).then(c=>c.put(e.request,clone));
         }
