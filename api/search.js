@@ -44,6 +44,7 @@ export default async function handler(req, res) {
   products = products.map(p => {
     if (p.product_name && typeof p.product_name === 'object') p.product_name = p.product_name.fr || p.product_name.main || Object.values(p.product_name)[0];
     if (Array.isArray(p.brands)) p.brands = p.brands.join(', ');
+    if (typeof p.brands === 'string') p.brands = p.brands.split(',').map(s => s.trim().replace(/^[a-z]{2}:/i, '')).filter(Boolean).join(', ');
     return p;
   }).filter(usable).slice(0, 12);
 
