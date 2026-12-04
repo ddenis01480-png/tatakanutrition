@@ -1217,7 +1217,7 @@ function addScannedFood(){
   var existing=DB.find(function(d){return d.name===food.name&&d.kcal===food.kcal;});
   if(!existing){DB.push(food);existing=food;}
   if(!SS[mealKey])SS[mealKey]={q:'',food:null,grams:'100'};
-  SS[mealKey].food=existing;SS[mealKey].q=existing.name;SS[mealKey].grams='100';
+  SS[mealKey].food=existing;SS[mealKey].q=existing.name;SS[mealKey].grams=defaultGrams(existing);
   closeScanner();
   render();
   setTimeout(function(){var g=document.getElementById('gi-'+mealKey);if(g){g.focus();g.select();}},50);
@@ -2082,6 +2082,8 @@ function renderJ(){
             </div>
             <button class="btn" onclick="addF('${meal.key}')" style="padding:9px 18px;flex-shrink:0">+ Ajouter</button>
           </div>
+          ${(()=>{const hab=lastGrams(ss.food);const opts=[50,100,150,200];if(hab&&!opts.includes(hab))opts.push(hab);opts.sort((a,b)=>a-b);
+            return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${opts.map(g=>{const on=(+ss.grams)===g;return `<button onclick="setGrams('${meal.key}',${g})" style="background:${on?'#ff4c00':'#111'};border:1px solid ${g===hab?'#ff4c0088':'#2a2a35'};border-radius:4px;color:${on?'#fff':(g===hab?'#ff8800':'#aaa')};padding:5px 10px;font-size:11px;cursor:pointer">${g} g${g===hab?' ★':''}</button>`;}).join('')}</div>`;})()}
           ${ss.food.portion?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[[0.5,'½'],[1,esc(ss.food.portion.l)+' ('+ss.food.portion.g+' g)'],[2,'×2']].map(([x,l])=>`<button onclick="setPortion('${meal.key}',${x})" style="background:${(+ss.grams)===Math.round(ss.food.portion.g*x)?'#ff4c00':'#111'};border:1px solid #2a2a35;border-radius:4px;color:${(+ss.grams)===Math.round(ss.food.portion.g*x)?'#fff':'#aaa'};padding:5px 10px;font-size:11px;cursor:pointer">${l}</button>`).join('')}</div>`:''}
           ${ss.food.estime?`<div style="font-size:10px;color:#ff8800;margin-top:6px">≈ Valeurs estimées : un même plat varie d'un restaurant à l'autre.</div>`:''}
         </div>`;
@@ -3138,13 +3140,13 @@ function pickOFFItem(mealKey,idx){
   var existing=DB.find(function(d){return d.name===f.name&&d.kcal===f.kcal;});
   if(existing){
     if(!SS[mealKey])SS[mealKey]={q:'',food:null,grams:'100'};
-    SS[mealKey].food=existing;SS[mealKey].q=existing.name;SS[mealKey].grams=existing.portion?String(existing.portion.g):'100';
+    SS[mealKey].food=existing;SS[mealKey].q=existing.name;SS[mealKey].grams=defaultGrams(existing);
   } else {
     var nid=90000+Date.now()%999999;
     var nf=Object.assign({},f,{id:nid});
     DB.push(nf);
     if(!SS[mealKey])SS[mealKey]={q:'',food:null,grams:'100'};
-    SS[mealKey].food=nf;SS[mealKey].q=nf.name;SS[mealKey].grams=nf.portion?String(nf.portion.g):'100';
+    SS[mealKey].food=nf;SS[mealKey].q=nf.name;SS[mealKey].grams=defaultGrams(nf);
   }
   render();
 }
@@ -3236,9 +3238,33 @@ function _updateLocalResults(k){
 function pickF(k,id){
   const food=DB.find(f=>f.id===id);if(!food)return;
   if(!SS[k])SS[k]={q:'',food:null,grams:'100'};
-  SS[k].q=food.name;SS[k].food=food;SS[k].grams=food.portion?String(food.portion.g):'100';
+  SS[k].q=food.name;SS[k].food=food;SS[k].grams=defaultGrams(food);
   render();setTimeout(()=>{const g=document.getElementById('gi-'+k);if(g){g.focus();g.select();}},30);
 }
+// Quantité proposée : dernière quantité notée pour cet aliment, sinon 1 portion, sinon 100 g
+function _baseName(n){return String(n||'').replace(/ ≈$/,'').trim().toLowerCase();}
+function lastGrams(food){
+  if(!food)return null;
+  const nm=_baseName(food.name);
+  const days=Object.keys(journal).sort().reverse().slice(0,90);
+  for(const d of days){
+    const day=journal[d]||{};
+    for(const m of MEALS){
+      const arr=day[m.key]||[];
+      for(let i=arr.length-1;i>=0;i--){
+        const e=arr[i];
+        if(e&&e.grams>0&&(e.foodId===food.id||_baseName(e.name)===nm))return e.grams;
+      }
+    }
+  }
+  return null;
+}
+function defaultGrams(food){
+  const g=lastGrams(food);
+  if(g)return String(g);
+  return food&&food.portion?String(food.portion.g):'100';
+}
+function setGrams(k,g){const ss=SS[k];if(!ss||!ss.food)return;ss.grams=String(g);render();}
 function setPortion(k,x){const ss=SS[k];if(!ss||!ss.food||!ss.food.portion)return;ss.grams=String(Math.round(ss.food.portion.g*x));render();}
 function onG(e,k){
   if(!SS[k]||!SS[k].food)return;SS[k].grams=e.target.value;
