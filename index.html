@@ -1880,6 +1880,168 @@ function renderPlan(){
   ov.innerHTML=html;
 }
 
+// ─── SAISIE RAPIDE (texte ou voix) ─────────────────────────
+// « 200 g de poulet, 80 riz basmati, 1 banane, 1 dose de whey » → aliments de la base + grammes, à confirmer.
+const QN_WORDS={un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12,quinze:15,vingt:20,trente:30,quarante:40,cinquante:50,soixante:60,cent:100,cents:100,demi:0.5,demie:0.5,quart:0.25};
+function _qNum(words){
+  // Lit un nombre en tête de liste de mots (chiffres ou lettres). Renvoie [valeur, nb de mots lus]
+  if(!words.length)return[null,0];
+  const w0=words[0].replace(',','.');
+  if(/^\d+(\.\d+)?$/.test(w0))return[parseFloat(w0),1];
+  const m=w0.match(/^(\d+(?:\.\d+)?)(g|gr|kg|ml|cl|l)$/);if(m)return[parseFloat(m[1]),1,m[2]];
+  let total=0,cur=0,used=0;
+  for(const w of words){
+    if(w==='et'&&used>0)continue;
+    const v=QN_WORDS[w];if(v===undefined)break;
+    used++;
+    if(v===100){cur=(cur||1)*100;}else if(v<1){cur=(cur||1)*v;}else cur+=v;
+  }
+  if(!used)return[null,0];
+  total+=cur;return[total,used];
+}
+const QN_UNITS=[
+  [/^(g|gr|grs|gramme|grammes)$/,'g'],[/^(kg|kilo|kilos)$/,'kg'],[/^(ml|millilitre|millilitres)$/,'g'],[/^(cl|centilitre|centilitres)$/,'cl'],[/^(l|litre|litres)$/,'l'],
+  [/^(cuillere|cuilleres|cuill|c)$/,'cuil'],[/^(dose|doses|scoop|scoops|mesure|mesures|shaker)$/,'dose'],
+  [/^(tranche|tranches)$/,'tranche'],[/^(portion|portions|part|parts|pot|pots|barre|barres|canette|canettes|bouteille|bouteilles|verre|verres|sandwich|sandwichs|piece|pieces|assiette|assiettes|bol|bols|sachet|sachets|tasse|tasses|burger|burgers|tacos)$/,'portion']
+];
+const QN_STOP=new Set(['de','d','du','des','la','le','les','l','a','au','aux','avec','en','grammes','gramme','soupe','cafe','cuillere','soit','environ','g']);
+function qParse(text){
+  return String(text||'').toLowerCase()
+    .replace(/[’']/g,' ').replace(/\s+\+\s+|;|\n/g,',')
+    .replace(/\s+(et puis|puis)\s+/g,',')
+    .replace(/\s+et\s+(?=(\d|un |une |deux |trois |quatre |cinq |six |sept |huit |neuf |dix |cent |demi))/g,',')
+    .split(',')
+    .map(s=>s.trim()).filter(Boolean).map(seg=>{
+      let words=norm(seg).replace(/(\d),(\d)/g,'$1.$2').replace(/(\d)(g|kg|ml|cl|l)\b/g,'$1 $2').split(/[^a-z0-9.]+/).filter(Boolean);
+      let [n,used,u0]=_qNum(words);words=words.slice(used);
+      let unit=u0?(QN_UNITS.find(([re])=>re.test(u0))||[0,null])[1]:null;
+      if(!unit&&words.length){const u=QN_UNITS.find(([re])=>re.test(words[0]));if(u){unit=u[1];words=words.slice(1);}}
+      // « cuillère à soupe / à café »
+      let spoon=null;if(unit==='cuil'){spoon=/cafe/.test(seg.normalize('NFD').replace(/[̀-ͯ]/g,''))?5:10;}
+      const q=words.filter(w=>!QN_STOP.has(w)&&!/^\d/.test(w)).join(' ');
+      return{raw:seg,n:n,unit,spoon,q};
+    }).filter(x=>x.q.length>=2);
+}
+// Recherche d'un aliment dans la base : mots en commun, début de nom, habitudes
+function qMatch(q){
+  const qw=q.split(' ').filter(w=>w.length>1);
+  const recent=new Set((getRecentFoods?getRecentFoods(30):[]).map(f=>f.name));
+  return DB.map((f,idx)=>{
+    const nw=norm(f.name);let s=0;
+    qw.forEach(w=>{const stem=w.length>4?w.slice(0,w.length-1):w;if(nw.includes(stem))s+=w.length;});
+    if(!s)return null;
+    if(nw.startsWith(qw[0]))s+=3;
+    if(recent.has(f.name))s+=4;
+    if(foodFavs.includes(f.id))s+=3;
+    s-=(f.rang||0)/2+idx/2000; // à égalité : les aliments courants (en tête de base) d'abord
+    return{f,s};
+  }).filter(Boolean).sort((a,b)=>b.s-a.s).slice(0,4).map(x=>x.f);
+}
+function _qGrams(it,f){
+  const n=it.n==null?1:it.n,P=f.portion?f.portion.g:null;
+  switch(it.unit){
+    case'g':return n;case'kg':return n*1000;case'cl':return n*10;case'l':return n*1000;
+    case'cuil':return n*(it.spoon||10);
+    case'dose':return n*(P||30);case'tranche':case'portion':return n*(P||100);
+  }
+  if(it.n==null)return P||lastGrams(f)||100;
+  if(n<=12&&!(n>=20))return P?n*P:(n===1?(lastGrams(f)||100):n*100); // « 2 bananes », « 3 oeufs »
+  return n; // « 200 poulet » = 200 g
+}
+let _quick=null;
+function openQuick(mealKey){
+  _quick={mealKey,text:'',items:[],listening:false};
+  document.getElementById('quick-modal')?.remove();
+  const d=document.createElement('div');d.id='quick-modal';d.className='modal-bg';
+  d.onclick=e=>{if(e.target===d)closeQuick();};
+  document.body.appendChild(d);renderQuick();
+  setTimeout(()=>{const t=document.getElementById('quick-txt');if(t)t.focus();},50);
+}
+function closeQuick(){try{_quick&&_quick.rec&&_quick.rec.stop();}catch(e){}document.getElementById('quick-modal')?.remove();_quick=null;}
+function quickListen(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){toast('🎤 Utilise le micro de ton clavier pour dicter','#ff8800');document.getElementById('quick-txt')?.focus();return;}
+  try{
+    const rec=new SR();rec.lang='fr-FR';rec.interimResults=false;rec.maxAlternatives=1;
+    rec.onresult=e=>{const t=e.results[0][0].transcript;const ta=document.getElementById('quick-txt');
+      _quick.text=((ta?ta.value:_quick.text)+(_quick.text?', ':'')+t).replace(/^, /,'');quickAnalyse();};
+    rec.onerror=()=>{_quick.listening=false;toast('🎤 Micro indisponible : utilise le micro du clavier','#ff8800');renderQuick();document.getElementById('quick-txt')?.focus();};
+    rec.onend=()=>{if(_quick){_quick.listening=false;renderQuick();}};
+    _quick.rec=rec;_quick.listening=true;renderQuick();rec.start();
+  }catch(e){toast('🎤 Utilise le micro de ton clavier pour dicter','#ff8800');}
+}
+async function quickAnalyse(){
+  if(!_quick)return;
+  const ta=document.getElementById('quick-txt');if(ta)_quick.text=ta.value;
+  const parsed=qParse(_quick.text);
+  _quick.items=parsed.map(it=>{const opts=qMatch(it.q);return{...it,opts,sel:0,g:opts[0]?Math.round(_qGrams(it,opts[0])):0};});
+  renderQuick();
+  // On complète avec la base en ligne (plats, fast-food…) ; les doublons classés en bas passent après
+  const todo=_quick.items.slice();
+  for(const it of todo){
+    try{
+      const r=await fetch('https://ogkrgsnnoebsvbgsngvm.supabase.co/rest/v1/aliments?name_fr=ilike.*'+encodeURIComponent(it.q.split(' ')[0].replace(/[aeiouyc]/g,'_'))+'*&limit=8&order=rang.asc&select=name_fr,kcal,prot,carbs,fat,portion_g,portion_label,estime,rang',
+        {headers:{'apikey':'sb_publishable_KvM3k3gwBAArOFyUEd1a7A_oY0RTIom','Authorization':'Bearer sb_publishable_KvM3k3gwBAArOFyUEd1a7A_oY0RTIom'}});
+      const data=await r.json();if(!Array.isArray(data)||!_quick)continue;
+      const qw=it.q.split(' ').filter(w=>w.length>1);
+      const online=data.map((p,i)=>({id:80000+Date.now()%99999+i,name:p.name_fr,cat:'En ligne',kcal:Math.round(p.kcal),prot:+p.prot,carbs:+p.carbs,fat:+p.fat,
+        portion:p.portion_g?{g:+p.portion_g,l:p.portion_label||'1 portion'}:undefined,estime:!!p.estime,rang:p.rang||0}))
+        .filter(f=>qw.every(w=>norm(f.name).includes(w.length>4?w.slice(0,w.length-1):w)))
+        .filter(f=>!it.opts.some(o=>norm(o.name)===norm(f.name)));
+      if(!online.length)continue;
+      const good=it.opts.filter(o=>!(o.rang>0)),low=it.opts.filter(o=>o.rang>0);
+      const hadGood=good.length>0;
+      it.opts=hadGood?[...good,...online,...low]:[...online,...low];
+      if(!hadGood||it.sel>=it.opts.length){it.sel=0;it.g=Math.round(_qGrams(it,it.opts[0]));}
+    }catch(e){}
+  }
+  renderQuick();
+}
+function quickSwap(i){const it=_quick.items[i];if(!it||it.opts.length<2)return;it.sel=(it.sel+1)%it.opts.length;it.g=Math.round(_qGrams(it,it.opts[it.sel]));renderQuick();}
+function quickG(i,v){const it=_quick.items[i];if(it){it.g=Math.max(0,parseFloat(v)||0);const el=document.getElementById('qk-'+i);if(el){const f=it.opts[it.sel];el.textContent=Math.round(f.kcal*it.g/100)+' kcal';}}}
+function quickDel(i){_quick.items.splice(i,1);renderQuick();}
+function quickAdd(){
+  if(!_quick)return;const k=_quick.mealKey;const day=getDay(date);if(!day[k])day[k]=[];
+  let n=0;
+  _quick.items.forEach((it,i)=>{const f=it.opts[it.sel];if(!f||!(it.g>0))return;
+    if(!DB.find(x=>x.id===f.id))DB.push(f);
+    day[k].push({id:Date.now()+i,foodId:f.id,name:f.name+(f.estime?' ≈':''),grams:it.g,...mc(f,it.g)});n++;});
+  if(!n){toast('Rien à ajouter','#e74c3c');return;}
+  saveJ();closeQuick();toast('✅ '+n+' aliment'+(n>1?'s':'')+' ajouté'+(n>1?'s':''),'#2ecc71');render();
+}
+function renderQuick(){
+  const d=document.getElementById('quick-modal');if(!d||!_quick)return;
+  const meal=MEALS.find(m=>m.key===_quick.mealKey)||{label:''};
+  const items=_quick.items.map((it,i)=>{
+    const f=it.opts[it.sel];
+    if(!f)return `<div style="padding:8px 0;border-bottom:1px solid #1a1a1f;font-size:12px;color:#e74c3c">❓ « ${esc(it.q)} » introuvable <button onclick="quickDel(${i})" style="background:none;border:none;color:#555;float:right;cursor:pointer">✕</button></div>`;
+    return `<div style="padding:8px 0;border-bottom:1px solid #1a1a1f">
+      <div style="display:flex;align-items:center;gap:6px">
+        <div style="flex:1;min-width:0;font-size:12px;color:#eee;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}${f.estime?' <span style="color:#ff8800">≈</span>':''}</div>
+        ${it.opts.length>1?`<button onclick="quickSwap(${i})" style="background:#111;border:1px solid #222;border-radius:4px;color:#888;padding:2px 7px;font-size:11px;cursor:pointer">↔</button>`:''}
+        <button onclick="quickDel(${i})" style="background:none;border:none;color:#555;font-size:14px;cursor:pointer">✕</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+        <input class="inp" type="number" value="${it.g}" oninput="quickG(${i},this.value)" style="width:80px;padding:5px 8px;font-size:13px">
+        <span style="font-size:11px;color:#555">g</span>
+        <span id="qk-${i}" style="font-size:11px;color:#ff4c00">${Math.round(f.kcal*it.g/100)} kcal</span>
+        <span style="font-size:10px;color:#444;margin-left:auto">« ${esc(it.raw).slice(0,28)} »</span>
+      </div></div>`;
+  }).join('');
+  d.innerHTML=`<div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-title">⚡ Saisie rapide · ${esc(meal.label)}</div>
+    <div style="font-size:11px;color:#555;margin-bottom:8px">Ex : « 200 g de poulet, 80 riz basmati, 1 banane, 1 dose de whey »</div>
+    <div style="display:flex;gap:6px;margin-bottom:8px">
+      <textarea id="quick-txt" class="inp" rows="2" style="flex:1;resize:none;font-size:14px" placeholder="Tape ou dicte ton repas…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();quickAnalyse();}">${esc(_quick.text)}</textarea>
+      <button onclick="quickListen()" style="background:${_quick.listening?'#ff4c00':'#1a1a1f'};border:1px solid #2a2a35;border-radius:6px;color:${_quick.listening?'#fff':'#ff4c00'};font-size:20px;padding:0 14px;cursor:pointer" title="Dicter">🎤</button>
+    </div>
+    <button onclick="quickAnalyse()" style="width:100%;background:#1a1a1f;border:1px solid #2a2a35;border-radius:4px;color:#eee;font-weight:700;padding:9px;font-size:13px;cursor:pointer;margin-bottom:8px">${_quick.listening?'🎤 J\'écoute…':'🔍 Analyser'}</button>
+    ${items}
+    ${_quick.items.some(x=>x.opts.length)?`<button onclick="quickAdd()" class="btn" style="width:100%;margin-top:12px;padding:12px">✅ Ajouter au repas</button>`:''}
+    <button onclick="closeQuick()" style="width:100%;background:none;border:none;color:#555;padding:10px;margin-top:4px;cursor:pointer">Annuler</button>
+  </div>`;
+}
+
 function renderAccueil(){
   const tot=totals(date);
   const m=profile?calcMacros(profile):null;
@@ -2151,6 +2313,7 @@ function renderJ(){
         // ── BARRE RECHERCHE + RÉSULTATS ──
         html+=`<div style="display:flex;gap:6px;margin-bottom:8px">
           <input class="inp" id="si-${meal.key}" type="text" placeholder="🔍 Rechercher un aliment..." value="${esc(ss.q)}" oninput="onQ(event,'${meal.key}')" onfocus="showRecentBlock('${meal.key}')" style="flex:1">
+          <button onclick="openQuick('${meal.key}')" style="background:#1a1a1f;border:1px solid #2a2a35;border-radius:4px;color:#ffd60a;font-size:18px;padding:0 12px;cursor:pointer" title="Saisie rapide ou vocale">⚡</button>
           <button onclick="openScanner('${meal.key}')" style="background:#1a1a1f;border:1px solid #2a2a35;border-radius:4px;color:#ff4c00;font-size:18px;padding:0 12px;cursor:pointer" title="Scanner code-barres">📷</button>
           <button onclick="openManualAdd('${meal.key}')" style="background:#1a1a1f;border:1px solid #2a2a35;border-radius:4px;color:#2ecc71;font-size:18px;padding:0 12px;cursor:pointer" title="Ajouter manuellement">✏️</button>
         </div>`;
