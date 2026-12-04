@@ -1,4 +1,4 @@
-const FIELDS = 'product_name,product_name_fr,nutriments,brands';
+const FIELDS = 'product_name,product_name_fr,nutriments,brands,serving_quantity,serving_size';
 
 async function lookup(code) {
   const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`;

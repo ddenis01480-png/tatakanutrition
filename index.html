@@ -1098,7 +1098,8 @@ function _showScanResult(food){
   if(status)status.textContent='✅ '+food.name;
   if(resultContent)resultContent.innerHTML=
     '<div style="font-size:13px;font-weight:700;margin-bottom:6px">'+esc(food.name)+'</div>'
-    +'<div style="font-size:11px;color:#555;margin-bottom:12px">'+food.kcal+' kcal · '+food.prot+'g P · '+food.carbs+'g G · '+food.fat+'g L</div>'
+    +'<div style="font-size:11px;color:#555;margin-bottom:'+(food.portion?'4':'12')+'px">Pour 100 g : '+food.kcal+' kcal · '+food.prot+'g P · '+food.carbs+'g G · '+food.fat+'g L</div>'
+    +(food.portion?'<div style="font-size:11px;color:#ff8800;margin-bottom:12px">'+esc(food.portion.l)+' = '+food.portion.g+' g · '+Math.round(food.kcal*food.portion.g/100)+' kcal</div>':'')
     +'<div style="display:flex;gap:8px">'
     +'<button onclick="addScannedFood()" style="flex:1;background:#ff4c00;border:none;border-radius:4px;color:#fff;font-weight:900;padding:12px;font-size:13px;cursor:pointer">+ Ajouter au repas</button>'
     +'<button onclick="closeScanner()" style="background:none;border:1px solid #333;border-radius:4px;color:#888;padding:12px 16px;cursor:pointer">✕</button>'
@@ -1113,11 +1114,11 @@ function fetchOFF(barcode){
   // 1. Chercher d'abord dans Supabase (base locale)
   var SUPA_URL='https://ogkrgsnnoebsvbgsngvm.supabase.co';
   var SUPA_KEY='sb_publishable_KvM3k3gwBAArOFyUEd1a7A_oY0RTIom';
-  fetch(SUPA_URL+'/rest/v1/aliments?barcode=eq.'+encodeURIComponent(barcode)+'&select=name_fr,kcal,prot,carbs,fat,source&limit=10',{
+  fetch(SUPA_URL+'/rest/v1/aliments?barcode=eq.'+encodeURIComponent(barcode)+'&select=name_fr,kcal,prot,carbs,fat,source,portion_g,portion_label,estime&limit=10',{
     headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY}
   }).then(function(r){return r.json();}).then(function(data){
     if(!Array.isArray(data))data=[];
-    function toFood(p,cat){return{id:90000+Date.now()%999999,name:p.name_fr,cat:cat,kcal:Math.round(p.kcal),prot:parseFloat((p.prot||0).toFixed(1)),carbs:parseFloat((p.carbs||0).toFixed(1)),fat:parseFloat((p.fat||0).toFixed(1))};}
+    function toFood(p,cat){return{id:90000+Date.now()%999999,name:p.name_fr,cat:cat,kcal:Math.round(p.kcal),prot:parseFloat((p.prot||0).toFixed(1)),carbs:parseFloat((p.carbs||0).toFixed(1)),fat:parseFloat((p.fat||0).toFixed(1)),portion:p.portion_g?{g:+p.portion_g,l:p.portion_label||'1 portion'}:undefined,estime:!!p.estime};}
     // Ordre : 1) produits de la base Tatanka  2) OpenFoodFacts  3) ajouts des utilisateurs
     var baseHit=data.find(function(p){return p.source!=='user';});
     var userHit=data.find(function(p){return p.source==='user';});
@@ -1160,7 +1161,9 @@ function fetchOFF(barcode){
       var carbs=parseFloat((n.carbohydrates_100g||0).toFixed(1));
       var fat=parseFloat((n.fat_100g||0).toFixed(1));
       if(!kcal){if(showUserHit())return;if(status)status.textContent='⚠️ Données nutritionnelles manquantes';return;}
-      _showScanResult({id:90000+Date.now()%999999,name:name,cat:'En ligne',kcal:kcal,prot:prot,carbs:carbs,fat:fat});
+      var sq=parseFloat(p.serving_quantity);
+      _showScanResult({id:90000+Date.now()%999999,name:name,cat:'En ligne',kcal:kcal,prot:prot,carbs:carbs,fat:fat,
+        portion:(sq>0&&sq<2000)?{g:Math.round(sq),l:'1 portion'}:undefined});
     }).catch(function(){if(showUserHit())return;if(status)status.textContent='❌ Produit introuvable';});
   }).catch(function(){if(status)status.textContent='❌ Erreur réseau';});
 }
