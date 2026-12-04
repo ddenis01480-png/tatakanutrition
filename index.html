@@ -411,9 +411,9 @@ const DB_BASE=[
   {id:29,name:'Crevettes cuites',cat:'Poissons',kcal:99,prot:21,carbs:0.5,fat:1.1},
   {id:30,name:'Moules cuites',cat:'Poissons',kcal:86,prot:12,carbs:3.7,fat:2.2},
   // ── OEUFS & LAITIERS ───────────────────────────────────────
-  {id:40,name:'Oeuf entier cru',cat:'Oeufs',kcal:143,prot:12.6,carbs:0.7,fat:9.5},
-  {id:41,name:'Blanc oeuf cru',cat:'Oeufs',kcal:52,prot:10.9,carbs:0.7,fat:0.2},
-  {id:42,name:'Oeuf dur',cat:'Oeufs',kcal:155,prot:13,carbs:1.1,fat:11},
+  {id:40,name:'Oeuf entier cru',cat:'Oeufs',kcal:143,prot:12.6,carbs:0.7,fat:9.5,portion:{g:55,l:'1 oeuf'}},
+  {id:41,name:'Blanc oeuf cru',cat:'Oeufs',kcal:52,prot:10.9,carbs:0.7,fat:0.2,portion:{g:33,l:'1 blanc'}},
+  {id:42,name:'Oeuf dur',cat:'Oeufs',kcal:155,prot:13,carbs:1.1,fat:11,portion:{g:55,l:'1 oeuf'}},
   {id:43,name:'Fromage blanc 0%',cat:'Laitiers',kcal:45,prot:8,carbs:4,fat:0.2},
   {id:44,name:'Fromage blanc 20%',cat:'Laitiers',kcal:88,prot:8,carbs:4,fat:4.8},
   {id:45,name:'Yaourt grec 0%',cat:'Laitiers',kcal:57,prot:10,carbs:3.6,fat:0.4},
@@ -437,8 +437,8 @@ const DB_BASE=[
   {id:66,name:'Patate douce cuite',cat:'Feculents',kcal:86,prot:1.6,carbs:20,fat:0.1},
   {id:67,name:'Flocons avoine',cat:'Feculents',kcal:379,prot:13,carbs:66,fat:7},
   {id:68,name:'Quinoa cuit',cat:'Feculents',kcal:120,prot:4.4,carbs:21,fat:1.9},
-  {id:69,name:'Pain complet',cat:'Feculents',kcal:247,prot:9,carbs:46,fat:3.4},
-  {id:70,name:'Pain de mie blanc',cat:'Feculents',kcal:265,prot:8,carbs:50,fat:3.5},
+  {id:69,name:'Pain complet',cat:'Feculents',kcal:247,prot:9,carbs:46,fat:3.4,portion:{g:40,l:'1 tranche'}},
+  {id:70,name:'Pain de mie blanc',cat:'Feculents',kcal:265,prot:8,carbs:50,fat:3.5,portion:{g:25,l:'1 tranche'}},
   {id:71,name:'Pain baguette',cat:'Feculents',kcal:270,prot:8.5,carbs:55,fat:1.2},
   {id:72,name:'Lentilles cuites',cat:'Feculents',kcal:116,prot:9,carbs:20,fat:0.4},
   {id:73,name:'Pois chiches cuits',cat:'Feculents',kcal:164,prot:8.9,carbs:27,fat:2.6},
@@ -447,7 +447,7 @@ const DB_BASE=[
   {id:76,name:'Creme de riz poudre',cat:'Feculents',kcal:370,prot:7,carbs:82,fat:1},
   {id:77,name:'Creme de ble poudre',cat:'Feculents',kcal:355,prot:11,carbs:74,fat:2},
   {id:78,name:'Creme de mais poudre',cat:'Feculents',kcal:360,prot:8,carbs:79,fat:1.5},
-  {id:79,name:'Galette de riz',cat:'Feculents',kcal:388,prot:7,carbs:84,fat:2.5},
+  {id:79,name:'Galette de riz',cat:'Feculents',kcal:388,prot:7,carbs:84,fat:2.5,portion:{g:9,l:'1 galette'}},
   // ── LEGUMES ────────────────────────────────────────────────
   {id:80,name:'Brocoli cuit',cat:'Legumes',kcal:35,prot:2.4,carbs:7.2,fat:0.4},
   {id:81,name:'Epinards cuits',cat:'Legumes',kcal:23,prot:2.9,carbs:3.8,fat:0.3},
@@ -462,14 +462,14 @@ const DB_BASE=[
   {id:90,name:'Carotte cuite',cat:'Legumes',kcal:33,prot:0.8,carbs:7.3,fat:0.3},
   {id:91,name:'Petits pois cuits',cat:'Legumes',kcal:84,prot:5.4,carbs:14,fat:0.4},
   // ── FRUITS ─────────────────────────────────────────────────
-  {id:100,name:'Banane',cat:'Fruits',kcal:89,prot:1.1,carbs:23,fat:0.3},
-  {id:101,name:'Pomme',cat:'Fruits',kcal:52,prot:0.3,carbs:14,fat:0.2},
-  {id:102,name:'Orange',cat:'Fruits',kcal:47,prot:0.9,carbs:12,fat:0.1},
+  {id:100,name:'Banane',cat:'Fruits',kcal:89,prot:1.1,carbs:23,fat:0.3,portion:{g:120,l:'1 banane'}},
+  {id:101,name:'Pomme',cat:'Fruits',kcal:52,prot:0.3,carbs:14,fat:0.2,portion:{g:150,l:'1 pomme'}},
+  {id:102,name:'Orange',cat:'Fruits',kcal:47,prot:0.9,carbs:12,fat:0.1,portion:{g:150,l:'1 orange'}},
   {id:103,name:'Myrtilles',cat:'Fruits',kcal:57,prot:0.7,carbs:14,fat:0.3},
   {id:104,name:'Fraises',cat:'Fruits',kcal:32,prot:0.7,carbs:7.7,fat:0.3},
   {id:105,name:'Mangue',cat:'Fruits',kcal:60,prot:0.8,carbs:15,fat:0.4},
-  {id:106,name:'Kiwi',cat:'Fruits',kcal:53,prot:1,carbs:11,fat:0.5},
-  {id:107,name:'Poire',cat:'Fruits',kcal:57,prot:0.4,carbs:15,fat:0.1},
+  {id:106,name:'Kiwi',cat:'Fruits',kcal:53,prot:1,carbs:11,fat:0.5,portion:{g:75,l:'1 kiwi'}},
+  {id:107,name:'Poire',cat:'Fruits',kcal:57,prot:0.4,carbs:15,fat:0.1,portion:{g:170,l:'1 poire'}},
   {id:108,name:'Raisin',cat:'Fruits',kcal:67,prot:0.6,carbs:17,fat:0.2},
   {id:109,name:'Fruits rouges surgeles',cat:'Fruits',kcal:40,prot:0.9,carbs:8,fat:0.4},
   {id:110,name:'Framboises surgelees',cat:'Fruits',kcal:32,prot:0.8,carbs:5.5,fat:0.3},
@@ -486,10 +486,10 @@ const DB_BASE=[
   {id:127,name:'Avocat',cat:'Graisses',kcal:160,prot:2,carbs:9,fat:15},
   {id:128,name:'Graines chia',cat:'Graisses',kcal:486,prot:17,carbs:42,fat:31},
   // ── SUPPLEMENTS PROTEINES ──────────────────────────────────
-  {id:140,name:'Whey proteine poudre',cat:'Suppl. Proteines',kcal:380,prot:80,carbs:8,fat:4},
-  {id:141,name:'Whey isolat poudre',cat:'Suppl. Proteines',kcal:365,prot:88,carbs:3,fat:1.5},
-  {id:142,name:'Caseine poudre',cat:'Suppl. Proteines',kcal:360,prot:78,carbs:9,fat:3},
-  {id:143,name:'Proteine vegetale poudre',cat:'Suppl. Proteines',kcal:370,prot:70,carbs:12,fat:6},
+  {id:140,name:'Whey proteine poudre',cat:'Suppl. Proteines',kcal:380,prot:80,carbs:8,fat:4,portion:{g:30,l:'1 dose'}},
+  {id:141,name:'Whey isolat poudre',cat:'Suppl. Proteines',kcal:365,prot:88,carbs:3,fat:1.5,portion:{g:30,l:'1 dose'}},
+  {id:142,name:'Caseine poudre',cat:'Suppl. Proteines',kcal:360,prot:78,carbs:9,fat:3,portion:{g:30,l:'1 dose'}},
+  {id:143,name:'Proteine vegetale poudre',cat:'Suppl. Proteines',kcal:370,prot:70,carbs:12,fat:6,portion:{g:30,l:'1 dose'}},
   {id:200,name:'Whey hydrolysee poudre',cat:'Suppl. Proteines',kcal:355,prot:90,carbs:2,fat:1},
   {id:201,name:'Proteine oeuf poudre',cat:'Suppl. Proteines',kcal:375,prot:82,carbs:4,fat:2},
   {id:202,name:'Proteine riz poudre',cat:'Suppl. Proteines',kcal:360,prot:77,carbs:10,fat:3},
@@ -497,7 +497,7 @@ const DB_BASE=[
   {id:204,name:'Proteine chanvre poudre',cat:'Suppl. Proteines',kcal:370,prot:50,carbs:20,fat:9},
   {id:205,name:'Whey + caseine blend',cat:'Suppl. Proteines',kcal:370,prot:82,carbs:6,fat:3},
   {id:206,name:'Proteine boeuf poudre',cat:'Suppl. Proteines',kcal:350,prot:84,carbs:2,fat:1},
-  {id:207,name:'Shake proteine 1 dose',cat:'Suppl. Proteines',kcal:130,prot:25,carbs:5,fat:2},
+  {id:207,name:'Shake proteine',cat:'Suppl. Proteines',kcal:371,prot:71.4,carbs:14.3,fat:5.7,portion:{g:35,l:'1 dose'}},
   // ── GAINERS & GLUCIDES ─────────────────────────────────────
   {id:144,name:'Gainer prise de masse',cat:'Suppl. Gainers',kcal:370,prot:30,carbs:55,fat:4},
   {id:210,name:'Gainer lean mass',cat:'Suppl. Gainers',kcal:400,prot:35,carbs:60,fat:5},
@@ -507,14 +507,14 @@ const DB_BASE=[
   {id:212,name:'Waxy maize',cat:'Suppl. Gainers',kcal:375,prot:0,carbs:94,fat:0},
   {id:213,name:'Palatinose (isomaltulose)',cat:'Suppl. Gainers',kcal:395,prot:0,carbs:99,fat:0},
   // ── ACIDES AMINES ──────────────────────────────────────────
-  {id:145,name:'BCAA poudre',cat:'Suppl. AA',kcal:40,prot:10,carbs:0,fat:0},
-  {id:149,name:'Glutamine poudre',cat:'Suppl. AA',kcal:60,prot:15,carbs:0,fat:0},
-  {id:220,name:'EAA poudre (acides amines essentiels)',cat:'Suppl. AA',kcal:45,prot:11,carbs:0,fat:0},
-  {id:221,name:'L-Leucine poudre',cat:'Suppl. AA',kcal:40,prot:10,carbs:0,fat:0},
-  {id:222,name:'L-Arginine poudre',cat:'Suppl. AA',kcal:16,prot:4,carbs:0,fat:0},
-  {id:223,name:'Beta-Alanine poudre',cat:'Suppl. AA',kcal:12,prot:3,carbs:0,fat:0},
+  {id:145,name:'BCAA poudre',cat:'Suppl. AA',kcal:400,prot:100,carbs:0,fat:0,portion:{g:10,l:'1 dose'}},
+  {id:149,name:'Glutamine poudre',cat:'Suppl. AA',kcal:400,prot:100,carbs:0,fat:0,portion:{g:15,l:'1 dose'}},
+  {id:220,name:'EAA poudre (acides amines essentiels)',cat:'Suppl. AA',kcal:409,prot:100,carbs:0,fat:0,portion:{g:11,l:'1 dose'}},
+  {id:221,name:'L-Leucine poudre',cat:'Suppl. AA',kcal:400,prot:100,carbs:0,fat:0,portion:{g:10,l:'1 dose'}},
+  {id:222,name:'L-Arginine poudre',cat:'Suppl. AA',kcal:400,prot:100,carbs:0,fat:0,portion:{g:4,l:'1 dose'}},
+  {id:223,name:'Beta-Alanine poudre',cat:'Suppl. AA',kcal:400,prot:100,carbs:0,fat:0,portion:{g:3,l:'1 dose'}},
   {id:224,name:'Taurine poudre',cat:'Suppl. AA',kcal:0,prot:0,carbs:0,fat:0},
-  {id:225,name:'HMB poudre',cat:'Suppl. AA',kcal:8,prot:2,carbs:0,fat:0},
+  {id:225,name:'HMB poudre',cat:'Suppl. AA',kcal:400,prot:100,carbs:0,fat:0,portion:{g:2,l:'1 dose'}},
   // ── CREATINE & FORCE ───────────────────────────────────────
   {id:146,name:'Creatine monohydrate',cat:'Suppl. Force',kcal:0,prot:0,carbs:0,fat:0},
   {id:230,name:'Creatine HCL',cat:'Suppl. Force',kcal:0,prot:0,carbs:0,fat:0},
@@ -526,19 +526,19 @@ const DB_BASE=[
   // ── BARRES & SNACKS MUSCU ──────────────────────────────────
   {id:167,name:'Barre proteines 30g',cat:'Suppl. Barres',kcal:350,prot:30,carbs:35,fat:8},
   {id:168,name:'Barre proteines 20g',cat:'Suppl. Barres',kcal:290,prot:20,carbs:32,fat:8},
-  {id:240,name:'Barre proteines Quest 60g',cat:'Suppl. Barres',kcal:200,prot:21,carbs:25,fat:7},
-  {id:241,name:'Barre proteines Grenade 60g',cat:'Suppl. Barres',kcal:217,prot:23,carbs:21,fat:7},
-  {id:242,name:'Barre proteines faible sucre',cat:'Suppl. Barres',kcal:180,prot:20,carbs:18,fat:6},
-  {id:243,name:'Protein cookie 75g',cat:'Suppl. Barres',kcal:320,prot:25,carbs:32,fat:10},
-  {id:244,name:'Protein brownie',cat:'Suppl. Barres',kcal:300,prot:20,carbs:28,fat:11},
-  {id:245,name:'Nut butter pack 32g',cat:'Suppl. Barres',kcal:190,prot:7,carbs:7,fat:16},
+  {id:240,name:'Barre proteines Quest',cat:'Suppl. Barres',kcal:333,prot:35,carbs:41.7,fat:11.7,portion:{g:60,l:'1 barre'}},
+  {id:241,name:'Barre proteines Grenade',cat:'Suppl. Barres',kcal:362,prot:38.3,carbs:35,fat:11.7,portion:{g:60,l:'1 barre'}},
+  {id:242,name:'Barre proteines faible sucre',cat:'Suppl. Barres',kcal:360,prot:40,carbs:36,fat:12,portion:{g:50,l:'1 barre'}},
+  {id:243,name:'Protein cookie',cat:'Suppl. Barres',kcal:427,prot:33.3,carbs:42.7,fat:13.3,portion:{g:75,l:'1 cookie'}},
+  {id:244,name:'Protein brownie',cat:'Suppl. Barres',kcal:400,prot:26.7,carbs:37.3,fat:14.7,portion:{g:75,l:'1 brownie'}},
+  {id:245,name:'Nut butter pack',cat:'Suppl. Barres',kcal:594,prot:21.9,carbs:21.9,fat:50,portion:{g:32,l:'1 sachet'}},
   {id:246,name:'Barre energetique sport',cat:'Suppl. Barres',kcal:380,prot:8,carbs:70,fat:8},
   // ── BOISSONS SPORT ─────────────────────────────────────────
   {id:250,name:'Boisson isotonique sport',cat:'Suppl. Boissons',kcal:27,prot:0,carbs:6.5,fat:0},
-  {id:251,name:'Boisson recuperation sport',cat:'Suppl. Boissons',kcal:65,prot:10,carbs:8,fat:0.5},
-  {id:252,name:'Boisson intra-workout',cat:'Suppl. Boissons',kcal:50,prot:5,carbs:8,fat:0},
-  {id:253,name:'BCAA boisson 500ml',cat:'Suppl. Boissons',kcal:20,prot:5,carbs:0,fat:0},
-  {id:254,name:'Proteine liquide RTD',cat:'Suppl. Boissons',kcal:160,prot:30,carbs:6,fat:2},
+  {id:251,name:'Boisson recuperation sport',cat:'Suppl. Boissons',kcal:65,prot:10,carbs:8,fat:0.5,portion:{g:500,l:'1 bouteille 50 cl'}},
+  {id:252,name:'Boisson intra-workout',cat:'Suppl. Boissons',kcal:50,prot:5,carbs:8,fat:0,portion:{g:500,l:'1 bouteille 50 cl'}},
+  {id:253,name:'BCAA boisson',cat:'Suppl. Boissons',kcal:4,prot:1,carbs:0,fat:0,portion:{g:500,l:'1 bouteille 50 cl'}},
+  {id:254,name:'Proteine liquide RTD',cat:'Suppl. Boissons',kcal:48.5,prot:9.1,carbs:1.8,fat:0.6,portion:{g:330,l:'1 bouteille'}},
   // ── DIVERS ─────────────────────────────────────────────────
   {id:160,name:'Galette de mais',cat:'Encas',kcal:379,prot:8,carbs:82,fat:2.3},
   {id:161,name:'Miel',cat:'Encas',kcal:304,prot:0.3,carbs:82,fat:0},
@@ -547,11 +547,11 @@ const DB_BASE=[
   {id:164,name:'Compote pomme sans sucre',cat:'Encas',kcal:44,prot:0.3,carbs:11,fat:0.1},
   {id:165,name:'Crackers',cat:'Encas',kcal:443,prot:9,carbs:64,fat:16},
   {id:166,name:'Mix fruits secs',cat:'Encas',kcal:420,prot:8,carbs:60,fat:18},
-  {id:170,name:'Pizza margherita',cat:'Fast food',kcal:250,prot:10,carbs:32,fat:9},
-  {id:171,name:'Burger boeuf',cat:'Fast food',kcal:295,prot:17,carbs:24,fat:14},
-  {id:172,name:'Kebab viande',cat:'Fast food',kcal:220,prot:18,carbs:5,fat:14},
-  {id:173,name:'Frites 150g',cat:'Fast food',kcal:312,prot:3.4,carbs:41,fat:15},
-  {id:174,name:'Pates bolognaise',cat:'Fast food',kcal:165,prot:9,carbs:18,fat:7},
+  {id:170,name:'Pizza margherita',cat:'Fast food',kcal:250,prot:10,carbs:32,fat:9,portion:{g:120,l:'1 part'},estime:true},
+  {id:171,name:'Burger boeuf',cat:'Fast food',kcal:295,prot:17,carbs:24,fat:14,portion:{g:200,l:'1 burger'},estime:true,rang:10},
+  {id:172,name:'Kebab viande',cat:'Fast food',kcal:220,prot:18,carbs:5,fat:14,portion:{g:150,l:'1 portion'},estime:true,rang:10},
+  {id:173,name:'Frites',cat:'Fast food',kcal:312,prot:3.4,carbs:41,fat:15,portion:{g:150,l:'1 portion'},estime:true},
+  {id:174,name:'Pates bolognaise',cat:'Fast food',kcal:165,prot:9,carbs:18,fat:7,portion:{g:350,l:'1 assiette'},estime:true},
   {id:190,name:'Sauce soja',cat:'Divers',kcal:53,prot:5.6,carbs:4.9,fat:0.6},
   {id:191,name:'Mayonnaise',cat:'Divers',kcal:680,prot:1.1,carbs:2.6,fat:75},
   {id:192,name:'Ketchup',cat:'Divers',kcal:98,prot:1.5,carbs:23,fat:0.1},
@@ -2082,6 +2082,8 @@ function renderJ(){
             </div>
             <button class="btn" onclick="addF('${meal.key}')" style="padding:9px 18px;flex-shrink:0">+ Ajouter</button>
           </div>
+          ${ss.food.portion?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[[0.5,'½'],[1,esc(ss.food.portion.l)+' ('+ss.food.portion.g+' g)'],[2,'×2']].map(([x,l])=>`<button onclick="setPortion('${meal.key}',${x})" style="background:${(+ss.grams)===Math.round(ss.food.portion.g*x)?'#ff4c00':'#111'};border:1px solid #2a2a35;border-radius:4px;color:${(+ss.grams)===Math.round(ss.food.portion.g*x)?'#fff':'#aaa'};padding:5px 10px;font-size:11px;cursor:pointer">${l}</button>`).join('')}</div>`:''}
+          ${ss.food.estime?`<div style="font-size:10px;color:#ff8800;margin-top:6px">≈ Valeurs estimées : un même plat varie d'un restaurant à l'autre.</div>`:''}
         </div>`;
       } else {
         // ── BARRE RECHERCHE + RÉSULTATS ──
@@ -3073,7 +3075,9 @@ function searchOFF(q,mealKey){
             kcal:Math.round(p.kcal||0),
             prot:parseFloat((p.prot||0).toFixed(1)),
             carbs:parseFloat((p.carbs||0).toFixed(1)),
-            fat:parseFloat((p.fat||0).toFixed(1))
+            fat:parseFloat((p.fat||0).toFixed(1)),
+            portion:p.portion_g?{g:+p.portion_g,l:p.portion_label||'1 portion'}:undefined,
+            estime:!!p.estime,rang:p.rang||0
           };
         }
         var n=p.nutriments||{};
@@ -3118,7 +3122,7 @@ function searchOFF(q,mealKey){
   // Recherche directe Supabase
   var SUPA_URL='https://ogkrgsnnoebsvbgsngvm.supabase.co';
   var SUPA_KEY='sb_publishable_KvM3k3gwBAArOFyUEd1a7A_oY0RTIom';
-  var supaUrl=SUPA_URL+'/rest/v1/aliments?name_fr=ilike.*'+encodeURIComponent(q)+'*&limit=10&select=name_fr,kcal,prot,carbs,fat';
+  var supaUrl=SUPA_URL+'/rest/v1/aliments?name_fr=ilike.*'+encodeURIComponent(q)+'*&limit=10&order=rang.asc&select=name_fr,kcal,prot,carbs,fat,portion_g,portion_label,estime,rang';
   fetch(supaUrl,{headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY}})
     .then(function(r){ if(!r.ok)throw new Error('HTTP '+r.status); return r.json(); })
     .then(function(data){ showResults(processHits(data)); })
@@ -3134,13 +3138,13 @@ function pickOFFItem(mealKey,idx){
   var existing=DB.find(function(d){return d.name===f.name&&d.kcal===f.kcal;});
   if(existing){
     if(!SS[mealKey])SS[mealKey]={q:'',food:null,grams:'100'};
-    SS[mealKey].food=existing;SS[mealKey].q=existing.name;
+    SS[mealKey].food=existing;SS[mealKey].q=existing.name;SS[mealKey].grams=existing.portion?String(existing.portion.g):'100';
   } else {
     var nid=90000+Date.now()%999999;
     var nf=Object.assign({},f,{id:nid});
     DB.push(nf);
     if(!SS[mealKey])SS[mealKey]={q:'',food:null,grams:'100'};
-    SS[mealKey].food=nf;SS[mealKey].q=nf.name;
+    SS[mealKey].food=nf;SS[mealKey].q=nf.name;SS[mealKey].grams=nf.portion?String(nf.portion.g):'100';
   }
   render();
 }
@@ -3197,7 +3201,7 @@ function _updateLocalResults(k){
     // Résultats locaux
     const all=DB.filter(f=>norm(f.name).includes(norm(q)));
     const rF=all.filter(f=>foodFavs.includes(f.id));
-    const rO=all.filter(f=>!foodFavs.includes(f.id));
+    const rO=all.filter(f=>!foodFavs.includes(f.id)).sort((a,b)=>(a.rang||0)-(b.rang||0));
     const res=[...rF,...rO].slice(0,14);
     if(res.length){
       localDiv.style.display='';
@@ -3232,9 +3236,10 @@ function _updateLocalResults(k){
 function pickF(k,id){
   const food=DB.find(f=>f.id===id);if(!food)return;
   if(!SS[k])SS[k]={q:'',food:null,grams:'100'};
-  SS[k].q=food.name;SS[k].food=food;SS[k].grams='100';
+  SS[k].q=food.name;SS[k].food=food;SS[k].grams=food.portion?String(food.portion.g):'100';
   render();setTimeout(()=>{const g=document.getElementById('gi-'+k);if(g){g.focus();g.select();}},30);
 }
+function setPortion(k,x){const ss=SS[k];if(!ss||!ss.food||!ss.food.portion)return;ss.grams=String(Math.round(ss.food.portion.g*x));render();}
 function onG(e,k){
   if(!SS[k]||!SS[k].food)return;SS[k].grams=e.target.value;
   const prev=mc(SS[k].food,+e.target.value||0);
@@ -3242,7 +3247,7 @@ function onG(e,k){
 }
 function addF(k){
   const ss=SS[k];if(!ss||!ss.food)return;const g=+ss.grams;if(g<=0)return;
-  const entry={id:Date.now(),foodId:ss.food.id,name:ss.food.name,grams:g,...mc(ss.food,g)};
+  const entry={id:Date.now(),foodId:ss.food.id,name:ss.food.name+(ss.food.estime?' ≈':''),grams:g,...mc(ss.food,g)};
   const day=getDay(date);if(!day[k])day[k]=[];day[k].push(entry);saveJ();
   toast('✅ '+ss.food.name.slice(0,20)+' ajouté !');clrS(k);
 }
