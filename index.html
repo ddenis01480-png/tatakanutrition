@@ -218,7 +218,7 @@ const MEALS=[
   {key:'snack2',label:'Encas 2',icon:'🥜'},
   {key:'dinner',label:'Dîner',icon:'🌙'},
 ];
-const PPK={maintien:2.2,prise:2.5,seche:2.8};
+const PPK={maintien:2.2,prise:2.5,seche:2.8,recompo:2.5};
 const DAYS_LBL=['L','M','M','J','V','S','D'];
 const DEF_WATER=3000;
 
@@ -479,7 +479,7 @@ function calcMacros(p){
   const prot=Math.round(w*ppk),fat=Math.round(w*0.8);
   const plan=p.planning||[0,1,1,1,0,1,1];
   const nbOn=plan.filter(Boolean).length,nbOff=7-nbOn;
-  let kWeek=p.objectif==='prise'?tdee*7+400*nbOn:p.objectif==='seche'?tdee*7*0.82:tdee*7;
+  let kWeek=p.objectif==='prise'?tdee*7+400*nbOn:p.objectif==='seche'?tdee*7*0.82:p.objectif==='recompo'?tdee*7*0.92:tdee*7;
   const kOff=Math.min(bmr*af,(kWeek/7)*0.88);
   const kOn=nbOn>0?(kWeek-kOff*nbOff)/nbOn:kWeek/7;
   const kcalOn=Math.round(kOn)+(adj.adjOn||0);
@@ -2321,6 +2321,7 @@ function renderP(){
         <button class="obj-btn ${p.objectif==='prise'?'active':''}" onclick="setObjP('prise')">💪 MASSE<br><small style="font-weight:400;font-size:9px">+400kcal·2.5g/kg</small></button>
         <button class="obj-btn ${p.objectif==='maintien'?'active':''}" onclick="setObjP('maintien')">⚖️ MAINTIEN<br><small style="font-weight:400;font-size:9px">TDEE·2.2g/kg</small></button>
         <button class="obj-btn ${p.objectif==='seche'?'active':''}" onclick="setObjP('seche')">🔥 SÈCHE<br><small style="font-weight:400;font-size:9px">-18%·2.8g/kg</small></button>
+        <button class="obj-btn ${p.objectif==='recompo'?'active':''}" onclick="setObjP('recompo')">🔄 RECOMPO<br><small style="font-weight:400;font-size:9px">-8%·2.5g/kg</small></button>
       </div>
     </div>
     <div style="margin-bottom:14px"><label>Jours d'entraînement (ON)</label>
