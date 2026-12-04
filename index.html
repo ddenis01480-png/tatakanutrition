@@ -1936,6 +1936,54 @@ function renderBilanHebdo(){
 // ─── HISTORIQUE ────────────────────────────────────────────
 let histoRange=14; // nombre de jours affichés
 
+// Tendance de poids lissée (moyenne exponentielle, 10 % par jour) — lit les pesées sans les modifier
+function calcWeightTrend(){
+  const dates=Object.keys(weights).filter(d=>parseFloat(weights[d])>0).sort();
+  const res={byDay:{},slopeKgWeek:null,trendNow:null,nbPesees:0,ready:false};
+  if(!dates.length)return res;
+  const DAY=86400000;
+  const start=new Date(dates[0]+'T12:00:00Z').getTime();
+  const end=new Date(new Date().toISOString().slice(0,10)+'T12:00:00Z').getTime();
+  let t=parseFloat(weights[dates[0]]);
+  for(let x=start;x<=end;x+=DAY){
+    const ds=new Date(x).toISOString().slice(0,10);
+    const w=parseFloat(weights[ds]);
+    if(w>0)t=t+0.1*(w-t);
+    res.byDay[ds]=+t.toFixed(2);
+  }
+  const today=new Date(end).toISOString().slice(0,10);
+  const d14=new Date(end-14*DAY).toISOString().slice(0,10);
+  res.trendNow=res.byDay[today];
+  // Fiable si : au moins 14 jours de recul et au moins 6 pesées sur les 14 derniers jours
+  const recent=dates.filter(d=>d>=d14);
+  res.nbPesees=recent.length;
+  if(res.byDay[d14]!==undefined&&recent.length>=6){
+    res.slopeKgWeek=+((res.trendNow-res.byDay[d14])/2).toFixed(2);
+    res.ready=true;
+  }
+  return res;
+}
+// Verdict selon l'objectif (rythme en % du poids par semaine)
+function trendVerdict(obj,slope,trend){
+  const pct=trend?slope/trend*100:0;
+  if(obj==='seche'){
+    if(pct<-1)return['⚠️ Trop rapide — risque de perte musculaire','#e74c3c'];
+    if(pct<=-0.5)return['✅ Dans le rythme (visé : -0,5 à -1 %/sem)','#2ecc71'];
+    return['🐢 Trop lent (visé : -0,5 à -1 %/sem)','#ff8800'];
+  }
+  if(obj==='prise'){
+    if(pct>0.5)return['⚠️ Trop rapide — surtout du gras (visé : +0,25 à +0,5 %/sem)','#e74c3c'];
+    if(pct>=0.25)return['✅ Dans le rythme (visé : +0,25 à +0,5 %/sem)','#2ecc71'];
+    return['🐢 Trop lent (visé : +0,25 à +0,5 %/sem)','#ff8800'];
+  }
+  if(obj==='recompo'){
+    if(pct>=-0.3&&pct<=0.1)return['✅ Dans le rythme — juge surtout au tour de taille','#2ecc71'];
+    return[pct<-0.3?'⚠️ Tu perds trop vite pour une recompo':'⚠️ Tu prends du poids — pas une recompo','#ff8800'];
+  }
+  if(Math.abs(slope)<=0.2)return['✅ Poids stable','#2ecc71'];
+  return[slope>0?'⚠️ Tu prends du poids':'⚠️ Tu perds du poids','#ff8800'];
+}
+
 function renderH(){
   const m=profile?calcMacros(profile):null;
   // Gratuit = 30 jours max
@@ -2020,6 +2068,9 @@ function renderH(){
   const hasMG=mgPts.some(v=>v!==null);
   const hasLean=leanPts.some(v=>v!==null);
   const hasWater=waterPts.some(v=>v!==null);
+  const WT=calcWeightTrend();
+  const trendPts=chartDays.map(d=>WT.byDay[d.ds]!==undefined?WT.byDay[d.ds]:null);
+  const hasTrend=hasW&&trendPts.filter(v=>v!==null).length>=2;
 
   if(hasW||hasMG||hasLean){
     const W=340,H=110,PAD=34,RPAD=38;
@@ -2028,7 +2079,7 @@ function renderH(){
     const stepX=n>1?plotW/(n-1):plotW;
 
     // Echelle gauche : poids et masse maigre
-    const leftVals=[...wPts,...leanPts].filter(v=>v!==null);
+    const leftVals=[...wPts,...leanPts,...(hasTrend?trendPts:[])].filter(v=>v!==null);
     const lMin=leftVals.length?Math.floor(Math.min(...leftVals)-1):0;
     const lMax=leftVals.length?Math.ceil(Math.max(...leftVals)+1):100;
     const scaleL=v=>H-10-((v-lMin)/(lMax-lMin||1))*(H-20);
@@ -2060,16 +2111,41 @@ function renderH(){
           ${leftVals.length?`<text x="2" y="14" fill="#00b4d8" font-size="9">${lMax}</text><text x="2" y="${H-6}" fill="#00b4d8" font-size="9">${lMin}</text>`:''}
           ${mgVals.length?`<text x="${W-RPAD+3}" y="14" fill="#ff8800" font-size="9">${mgMax}%</text><text x="${W-RPAD+3}" y="${H-6}" fill="#ff8800" font-size="9">${mgMin}%</text>`:''}
           ${dateLabels}
-          ${hasW?`<path d="${makePath(wPts,scaleL)}" fill="none" stroke="#00b4d8" stroke-width="2" stroke-linejoin="round"/>${makeDots(wPts,scaleL,'#00b4d8')}`:''}
+          ${hasW?`<path d="${makePath(wPts,scaleL)}" fill="none" stroke="#00b4d8" stroke-width="1" stroke-opacity="0.45" stroke-linejoin="round"/>${makeDots(wPts,scaleL,'#00b4d8')}`:''}
+          ${hasTrend?`<path d="${makePath(trendPts,scaleL)}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-opacity="0.85" stroke-linejoin="round" stroke-linecap="round"/>`:''}
           ${hasLean?`<path d="${makePath(leanPts,scaleL)}" fill="none" stroke="#2ecc71" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5,2"/>${makeDots(leanPts,scaleL,'#2ecc71')}`:''}
           ${hasMG?`<path d="${makePath(mgPts,scaleMG)}" fill="none" stroke="#ff8800" stroke-width="2" stroke-linejoin="round" stroke-dasharray="3,2"/>${makeDots(mgPts,scaleMG,'#ff8800')}`:''}
         </svg>
       </div>
       <div style="display:flex;gap:14px;margin-top:4px;font-size:10px;flex-wrap:wrap">
-        ${hasW?`<span><span style="color:#00b4d8;font-weight:700">─</span> Poids (kg)</span>`:''}
+        ${hasW?`<span><span style="color:#00b4d8;font-weight:700">●</span> Pesées (kg)</span>`:''}
+        ${hasTrend?`<span><span style="color:#fff;font-weight:700">━</span> Tendance</span>`:''}
         ${hasLean?`<span><span style="color:#2ecc71;font-weight:700">- -</span> Masse maigre (kg)</span>`:''}
         ${hasMG?`<span><span style="color:#ff8800;font-weight:700">- -</span> MG (%)</span>`:''}
       </div>
+    </div>`;
+  }
+
+  // Carte tendance de poids
+  if(hasW){
+    const obj=(profile&&profile.objectif)||'maintien';
+    let body;
+    if(WT.ready){
+      const s=WT.slopeKgWeek,sign=s>0?'+':'';
+      const pct=WT.trendNow?(s/WT.trendNow*100):0;
+      const [txt,col]=trendVerdict(obj,s,WT.trendNow);
+      body=`<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
+          <div style="font-size:22px;font-weight:900;color:#eee">${sign}${s.toFixed(2).replace('.',',')} kg</div>
+          <div style="font-size:11px;color:#555">/ semaine (${sign}${pct.toFixed(2).replace('.',',')} %)</div>
+        </div>
+        <div style="font-size:11px;color:#888;margin-bottom:6px">Poids de tendance : <b style="color:#eee">${WT.trendNow.toFixed(1).replace('.',',')} kg</b></div>
+        <div style="font-size:12px;font-weight:700;color:${col}">${txt}</div>`;
+    }else{
+      body=`<div style="font-size:11px;color:#888;line-height:1.5">Pèse-toi au moins 6 fois sur 2 semaines pour voir ta tendance fiable (${WT.nbPesees}/6 sur les 14 derniers jours).</div>`;
+    }
+    html+=`<div class="card" style="padding:12px 14px;margin-bottom:10px">
+      <div class="ct">📉 TENDANCE POIDS</div>${body}
+      <div style="font-size:9px;color:#444;margin-top:6px">Moyenne lissée : gomme les variations d'eau d'un jour à l'autre.</div>
     </div>`;
   }
 
