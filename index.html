@@ -3141,10 +3141,14 @@ function searchOFF(q,mealKey){
         }
         var n=p.nutriments||{};
         var kcal=n['energy-kcal_100g']||Math.round((n['energy_100g']||0)/4.184);
+        var brand=(p.brands||'').split(',')[0].trim();
+        var pname=(p.product_name_fr||p.product_name||'').trim();
+        var sq=parseFloat(p.serving_quantity);
         return {
           id:90000+Date.now()%9999+i,
-          name:(p.product_name_fr||p.product_name||'').substring(0,60),
-          cat:'En ligne',
+          name:(pname+(brand&&pname.toLowerCase().indexOf(brand.toLowerCase())<0?' – '+brand:'')).substring(0,60),
+          cat:'En ligne',off:true,
+          portion:(sq>0&&sq<2000)?{g:Math.round(sq),l:'1 portion'}:undefined,
           kcal:Math.round(kcal),
           prot:parseFloat((n.proteins_100g||0).toFixed(1)),
           carbs:parseFloat((n.carbohydrates_100g||0).toFixed(1)),
@@ -3161,7 +3165,7 @@ function searchOFF(q,mealKey){
     var drop=document.getElementById('drop-off-'+mealKey);
     if(!drop)return;
     if(!results.length){
-      drop.innerHTML='<div style="padding:10px 12px;font-size:12px;color:#444">Aucun résultat trouvé sur OpenFoodFacts</div>';
+      drop.innerHTML='<div style="padding:10px 12px;font-size:12px;color:#444">Aucun résultat trouvé en ligne</div>';
       return;
     }
     var html='';
@@ -3184,7 +3188,21 @@ function searchOFF(q,mealKey){
   var supaUrl=SUPA_URL+'/rest/v1/aliments?name_fr=ilike.*'+encodeURIComponent(q)+'*&limit=10&order=rang.asc&select=name_fr,kcal,prot,carbs,fat,portion_g,portion_label,estime,rang';
   fetch(supaUrl,{headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY}})
     .then(function(r){ if(!r.ok)throw new Error('HTTP '+r.status); return r.json(); })
-    .then(function(data){ showResults(processHits(data)); })
+    .then(function(data){
+      var base=processHits(data);
+      showResults(base);
+      if(base.length>=5)return;
+      // Peu de résultats : on complète avec les produits du commerce (OpenFoodFacts)
+      var drop=document.getElementById('drop-off-'+mealKey);
+      if(drop)drop.insertAdjacentHTML('beforeend','<div id="off-wait-'+mealKey+'" style="padding:8px 12px;font-size:11px;color:#555">🌐 Recherche dans les produits du commerce…</div>');
+      doSearch('/api/search?q='+encodeURIComponent(q))
+        .then(function(d){
+          var seen={};base.forEach(function(f){seen[f.name.toLowerCase()]=1;});
+          var more=processHits(d).filter(function(f){return !seen[f.name.toLowerCase()];});
+          showResults(base.concat(more).slice(0,15));
+        })
+        .catch(function(){var w=document.getElementById('off-wait-'+mealKey);if(w)w.remove();});
+    })
     .catch(function(){
       var drop=document.getElementById('drop-off-'+mealKey);
       if(drop)drop.innerHTML='<div style="padding:10px 12px;font-size:12px;color:#e74c3c">Recherche indisponible</div>';
