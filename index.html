@@ -1641,7 +1641,9 @@ function copierJour(fromDs){
 // ─── ACCUEIL ───────────────────────────────────────────────
 // ─── PLAN ALIMENTAIRE (Premium) ────────────────────────────
 // Construit une journée type à partir des macros du jour, avec équivalences.
-const PLAN_DEF={heure:'soir',nbRepas:4,regime:'classique'};
+const PLAN_DEF={heure:'soir',nbRepas:4,regime:'classique',poudre:'non',poudreRepas:[]};
+// Moments où l'utilisateur peut demander une dose de poudre (jamais ajoutée ailleurs)
+const PLAN_POUDRE={breakfast:'Petit-déj',lunch:'Déjeuner',preworkout:'Avant séance',postworkout:'Après séance',snack:'Encas',dinner:'Dîner'};
 const PLAN_HEURES={matin:'Matin (≈7h)',midi:'Midi (≈12h)',aprem:'Fin d\'après-midi (≈17h)',soir:'Soir (≈19h)'};
 const PLAN_REGIMES={classique:'Classique',sansporc:'Sans porc',vege:'Végétarien',sanslactose:'Sans lactose'};
 // Créneaux [clé repas, heure, rôle] — rôle : main / pre / post / snack
@@ -1665,37 +1667,38 @@ const PLAN_OFF={3:[['breakfast','7:30','main'],['lunch','12:30','main'],['dinner
 // Poids de répartition par rôle (protéines, glucides, lipides)
 const PLAN_W={on:{main:[1,0.9,1.3],pre:[0.6,1.1,0.2],post:[1.2,1.7,0.5],snack:[0.7,0.6,0.9]},
               off:{main:[1,1,1],pre:[0.6,0.8,0.5],post:[1,1,1],snack:[0.7,0.6,0.9]}};
-// Listes d'équivalences (id des aliments de la base) par type de bloc et par régime
+// Listes d'équivalences (id des aliments de la base) par type de bloc et par régime.
+// L'ordre compte : le plan avance dans la liste d'un repas à l'autre pour varier.
 const PLAN_LISTS={
-  protMain:{classique:[1,4,24,5,20,9],vege:[41,40,48,143],sanslactose:[1,4,24,5,20,9]},
-  protBreak:{classique:[47,43,140,40],vege:[47,43,143,40],sanslactose:[201,41,143,40]},
-  protSnack:{classique:[140,47,48,43],vege:[143,47,48,140],sanslactose:[143,201,41]},
-  carbMain:{classique:[60,62,63,65,66,68],vege:[72,73,68,74,60,63],sanslactose:[60,62,63,65,66,68]},
-  carbBreak:{all:[67,69,76]},
-  carbPre:{all:[100,79,76,67]},
-  veg:{all:[80,82,83,81]},
-  fruit:{all:[101,100,104,103]},
+  protMain:{classique:[1,22,5,24,4,20,10,26,2,29,9,28,3],vege:[40,48,41,43]},
+  protBreak:{classique:[47,40,43,48,45],sanslactose:[40,41,4]},
+  protSnack:{classique:[43,47,48,45,42],sanslactose:[42,4,20,41]},
+  protDess:{classique:[47,43,45],sanslactose:[42]},
+  carbMain:{classique:[60,63,66,68,65,64,72,61,73,62,74],vege:[72,63,73,60,74,68,61,66,64,65,62]},
+  carbBreak:{all:[67,69,71,79]},
+  carbPre:{all:[100,79,67,69]},
+  carbPain:{all:[69,71]},
+  carbExtra:{all:[79,69]},
+  veg:{all:[80,82,83,81,90,86,85,87,84]},
+  fruit:{all:[101,102,103,107,104,106,108,100,105,110,112]},
   fatMain:{all:[120,121,127]},
-  fatSnack:{all:[124,122,126]},
-  protExtra:{classique:[140],vege:[143],sanslactose:[201]},
-  carbExtra:{all:[79]}
+  fatSnack:{all:[124,126,122,125]},
+  powder:{classique:[140,141,142,143,201],vege:[143,140,141,142,201],sanslactose:[143,201,203]}
 };
-let _planSel={};
 // ── Habitudes : aliments que l'utilisateur mange le plus (28 jours), compatibles avec le bloc et le régime
 const PLAN_EXCL={
   vege:/poulet|boeuf|bœuf|porc|jambon|dinde|veau|agneau|thon|saumon|poisson|cabillaud|colin|tilapia|crevette|moule|sardine|maquereau|lardon|bacon|saucisse|saucisson|chorizo|merguez|kebab|steak|viande|canard|lapin/i,
   sansporc:/porc|jambon|lardon|bacon|saucisse|saucisson|chorizo|rillette/i,
   sanslactose:/lait|fromage|yaourt|yogourt|skyr|whey|cas[eé]ine|beurre|cr[eè]me|mozzarella|emmental|parmesan|ricotta|cottage|feta|comt[eé]/i
 };
+function _planIsPowder(f){return/^Suppl/.test(f.cat||'')||/poudre|whey|cas[eé]ine|isolat/i.test(f.name);}
 function _planFits(f,list,regime){
   if(!f||!(f.kcal>0)||f.estime)return false;
   if(PLAN_EXCL[regime]&&PLAN_EXCL[regime].test(f.name))return false;
   if(regime==='vege'&&(f.cat==='Viandes'||f.cat==='Poissons'))return false;
   if(regime==='sanslactose'&&f.cat==='Laitiers')return false;
   const pK=f.prot*4/f.kcal,cK=f.carbs*4/f.kcal,fK=f.fat*9/f.kcal;
-  const powder=/^Suppl/.test(f.cat||'')||/poudre/i.test(f.name);
-  if(list==='protMain')return pK>=0.55&&!powder;
-  if(list==='protBreak'||list==='protSnack')return pK>=0.55;
+  if(list==='protMain'||list==='protBreak'||list==='protSnack')return pK>=0.55&&!_planIsPowder(f);
   if(list==='carbMain'||list==='carbBreak'||list==='carbPre')return cK>=0.6&&fK<=0.25&&f.cat!=='Fruits'&&f.cat!=='Legumes'||(list==='carbPre'&&f.cat==='Fruits');
   if(list==='fruit')return f.cat==='Fruits';
   if(list==='veg')return f.cat==='Legumes';
@@ -1703,9 +1706,10 @@ function _planFits(f,list,regime){
   return false;
 }
 let _planHabCache=null;
-function _planHabits(){
-  if(_planHabCache)return _planHabCache;
-  const res={};const days=Object.keys(journal).sort().reverse().slice(0,28);
+// Seuls les jours avant celui du plan comptent : ajouter un repas au journal ne change pas le plan du jour
+function _planHabits(d){
+  if(_planHabCache&&_planHabCache.d===d)return _planHabCache.res;
+  const res={};const days=Object.keys(journal).filter(k=>k<d).sort().reverse().slice(0,28);
   days.forEach(d=>{const day=journal[d]||{};MEALS.forEach(m=>{(day[m.key]||[]).forEach(e=>{
     if(!e||!(e.grams>0))return;
     const name=String(e.name||'').replace(/ ≈$/,'').trim();if(!name)return;
@@ -1714,105 +1718,196 @@ function _planHabits(){
     const r=res[name]||(res[name]={food:f,byMeal:{},total:0});
     r.byMeal[m.key]=(r.byMeal[m.key]||0)+1;r.total++;
   });});});
-  return(_planHabCache=res);
+  _planHabCache={d,res};return res;
 }
 // Repas équivalents pour lire les habitudes (le plan peut renommer un repas en « après training »)
 const PLAN_MEAL_ALIAS={postworkout:['postworkout','dinner','lunch'],preworkout:['preworkout','snack2','snack1'],snack1:['snack1','snack2'],snack2:['snack2','snack1']};
-function _planOpts(list,regime,key){
+// Aliments possibles pour un bloc : d'abord les habitudes du repas, puis la liste de base
+function _planOpts(list,regime,key,d){
   const base=_planList(list,regime);
-  const H=_planHabits(),meals=PLAN_MEAL_ALIAS[key]||[key];
+  const H=_planHabits(d),meals=PLAN_MEAL_ALIAS[key]||[key];
   const hab=Object.values(H).filter(h=>_planFits(h.food,list,regime))
     .map(h=>({f:h.food,m:meals.reduce((s,mk)=>s+(h.byMeal[mk]||0),0),t:h.total}))
     .filter(x=>x.m>=2) // mangé au moins 2 fois à ce repas sur 4 semaines
     .sort((a,b)=>(b.m*3+b.t)-(a.m*3+a.t)).slice(0,3).map(x=>x.f);
   const out=[],seen=new Set();
   [...hab,...base].forEach(f=>{const n=f.name.toLowerCase();if(!seen.has(n)){seen.add(n);out.push(f);}});
-  return out;
+  return{opts:out,hab,base};
 }
 function _planSavedSel(){return(profile&&profile.plan&&profile.plan.sel)||{};}
 function _planList(type,regime){
-  const L=PLAN_LISTS[type];const ids=L.all||L[regime==='sansporc'?'classique':regime]||L.classique;
-  return ids.map(id=>DB.find(f=>f.id===id)).filter(Boolean);
+  const L=PLAN_LISTS[type];const ids=L.all||L[regime]||L.classique;
+  const ex=PLAN_EXCL[regime];
+  return ids.map(id=>DB.find(f=>f.id===id)).filter(f=>f&&!(ex&&ex.test(f.name)));
 }
 function _planSettings(){return Object.assign({},PLAN_DEF,(profile&&profile.plan)||{});}
-function _planBlocks(key,role,regime){
-  const isBreak=key==='breakfast';
-  if(role==='pre')return[['carb','carbPre'],['prot','protSnack']];
-  if(role==='snack')return[['prot','protSnack'],['carb','fruit'],['fat','fatSnack']];
-  if(isBreak)return[['prot','protBreak'],['carb','carbBreak'],['fixed','fruit',130],['fat','fatSnack']];
-  return[['prot','protMain'],['carb','carbMain'],['fixed','veg',200],['fat','fatMain']];
+function _planPowderAt(S,key){
+  return S.poudre==='oui'&&(S.poudreRepas||[]).includes(/^snack/.test(key)?'snack':key);
+}
+// Blocs d'un repas : [macro, nom du bloc, liste d'aliments, quantité fixe]. Les blocs « en plus » (extra)
+// ne servent que si l'aliment principal atteint sa portion maximale.
+function _planBlocks(key,role,powder){
+  const pw=powder?[['prot','powder','powder',30]]:[];
+  if(role==='pre')return[['carb','carbPre','carbPre'],...pw,['prot','protSnack','protSnack'],['carb','fruit','fruit',0,1],['carb','carbExtra','carbExtra',0,1]];
+  if(role==='snack')return[...pw,['prot','protSnack','protSnack'],['carb','fruit','fruit'],['fat','fatSnack','fatSnack'],['carb','carbExtra','carbExtra',0,1]];
+  if(key==='breakfast')return[...pw,['prot','protBreak','protBreak'],['prot','protBreak2','protBreak',0,1],['carb','carbBreak','carbBreak'],['carb','carbBreak2','carbBreak',0,1],['fixed','fruit','fruit',130],['fat','fatSnack','fatSnack']];
+  return[...pw,['prot','protMain','protMain'],['carb','carbMain','carbMain'],['carb','carbMain2','carbMain',0,1],['fixed','veg','veg',200],['fat','fatMain','fatMain'],
+    ['prot','protDess','protDess',0,1],['carb','carbPain','carbPain',0,1],['carb','fruit','fruit',0,1]];
 }
 const _r5=g=>Math.max(0,Math.round(g/5)*5);
-// Calcule les grammes d'un repas pour atteindre ses cibles P/G/L
-function _planMeal(slot,tP,tC,tF,regime){
-  const [key,time,role]=slot;
-  const blocks=_planBlocks(key,role,regime).map(([kind,list,fixedG])=>{
-    const opts=_planOpts(list,regime,key);const saved=_planSavedSel()[key+'|'+list];
-    let sel=saved?opts.findIndex(o=>o.name===saved):0;if(sel<0)sel=0;
-    return{kind,list,opts,sel,food:opts[sel],fixedG,g:fixedG||0};
-  }).filter(b=>b.food);
-  const sum=(n,skip)=>blocks.reduce((s,b)=>b===skip?s:s+b.food[n]*b.g/100,0);
-  const P=blocks.find(b=>b.kind==='prot'),C=blocks.find(b=>b.kind==='carb'),F=blocks.find(b=>b.kind==='fat');
-  // Légumes / fruit : quantité réduite si leurs glucides dépassent ce que le repas permet
-  blocks.filter(b=>b.kind==='fixed').forEach(b=>{
-    const c=b.food.carbs*b.g/100,max=tC*0.6;
-    if(c>max&&b.food.carbs>0){const min=b.list==='veg'?100:0;b.g=Math.max(min,_r5(max/b.food.carbs*100));}
+const _planIsEgg=f=>f.id===40||f.id===42;
+// Portion maximale réaliste d'un aliment (en grammes)
+const PLAN_SPLIT=250; // au-delà, le féculent est partagé entre deux aliments
+function _planCap(b){
+  const f=b.food,dense=f.carbs>=40;
+  if(b.kind==='fat')return f.fat>=90?25:f.id===127?100:40;
+  if(b.kind==='prot'){
+    if(b.name==='protDess')return _planIsEgg(f)?110:200;
+    if(_planIsEgg(f))return 165;
+    if(b.name==='protBreak2')return 200;
+    return f.cat==='Viandes'||f.cat==='Poissons'||f.id===41?200:300;
+  }
+  if(b.name==='carbExtra')return 60;
+  if(b.name==='carbPain')return 80;
+  if(b.name==='carbBreak2')return 60;
+  if(b.name==='carbMain2')return dense?60:200;
+  if(b.list==='fruit')return b.extra?150:250;
+  if(f.id===79)return 60; // une galette pèse 9 g
+  return dense?100:PLAN_SPLIT;
+}
+const _planFam=f=>f.name.toLowerCase().split(' ')[0]; // « Riz blanc » et « Riz complet » = même famille
+// Choisit les aliments de toute la journée : le choix ↔ de l'utilisateur d'abord, sinon une rotation
+// selon la date et le repas, en évitant de servir deux fois la même famille dans la journée.
+function _planPick(slots,S,d){
+  const day=Math.round(Date.parse(d+'T00:00:00Z')/864e5),sel=_planSavedSel(),used=new Set();
+  const pos={breakfast:0,lunch:0,dinner:1,postworkout:2,snack1:0,snack2:1,preworkout:2};
+  const meals=slots.map(([key,time,role])=>({key,time,role,blocks:_planBlocks(key,role,_planPowderAt(S,key))
+    .map(([kind,name,list,fixedG,extra])=>({key,kind,name,list,fixedG:fixedG||0,extra:!!extra,g:0,..._planOpts(list,S.regime,key,d)}))
+    .filter(b=>b.opts.length)}));
+  const all=meals.flatMap(m=>m.blocks);
+  all.forEach(b=>{
+    const saved=sel[b.key+'|'+b.name];
+    const f=saved&&(b.opts.find(o=>o.name===saved)||DB.find(o=>o.name===saved&&_planFits(o,b.list,S.regime)));
+    if(f){b.food=f;b.pinned=true;used.add(_planFam(f));if(!b.opts.includes(f))b.opts.push(f);}
   });
-  for(let it=0;it<3;it++){
-    if(P&&P.food.prot>0)P.g=Math.max(0,(tP-sum('prot',P))/P.food.prot*100);
-    if(C&&C.food.carbs>0)C.g=Math.max(0,(tC-sum('carbs',C))/C.food.carbs*100);
-    if(F&&F.food.fat>0)F.g=Math.max(0,(tF-sum('fat',F))/F.food.fat*100);
+  const auto=b=>{
+    if(b.food)return;
+    if(b.list==='powder'){b.food=b.opts[0];return;} // une seule marque de poudre à la fois, pas de rotation
+    const p=day*3+(pos[b.key]||0)+(b.extra?5:0),n=b.base.length;
+    const rot=n?b.base.map((_,i)=>b.base[(p+Math.floor(p/n)+i)%n]):[];
+    const h=b.hab.length,habs=b.hab.map((_,i)=>b.hab[(Math.floor(p/2)+i)%h]);
+    // Un repas sur deux part des habitudes, l'autre de la liste de base
+    const order=p%2===0?[...habs,...rot]:[...rot,...habs];
+    const libres=order.filter(f=>!used.has(_planFam(f)));
+    // Deuxième protéine du petit-déjeuner : plutôt des œufs avec un laitage, et inversement
+    const p1=b.name==='protBreak2'&&all.find(x=>x.key===b.key&&x.name==='protBreak');
+    b.food=(p1&&libres.find(f=>f.cat!==p1.food.cat))||libres[0];
+    if(!b.food){ // tout a déjà servi aujourd'hui : au moins, pas deux fois dans le même repas
+      const ici=all.filter(x=>x.key===b.key&&x.food).map(x=>x.food);
+      b.food=order.find(f=>!ici.includes(f));if(!b.food){if(b.extra)return;b.food=order[0];}
+    }
+    used.add(_planFam(b.food));
+  };
+  all.filter(b=>!b.extra).forEach(auto);all.filter(b=>b.extra).forEach(auto);
+  meals.forEach(m=>{m.blocks=m.blocks.filter(b=>b.food);});
+  return meals;
+}
+// Calcule les grammes d'un repas pour approcher ses cibles P/G/L sans dépasser les portions maximales.
+// Renvoie les macros qui ne rentrent pas, pour les reporter sur un autre repas.
+function _planGrams(meal,T){
+  const B=meal.blocks,sum=(n,skip)=>B.reduce((s,b)=>skip.includes(b)?s:s+b.food[n]*b.g/100,0);
+  const N={prot:'prot',carb:'carbs',fat:'fat'},full={prot:false,carbs:false,fat:false};
+  B.forEach(b=>{b.g=b.fixedG;
+    if(b.kind==='fixed'&&b.food.portion)b.g=Math.max(1,Math.round(b.fixedG/b.food.portion.g))*b.food.portion.g;
+    // Légumes / fruit : quantité réduite si leurs glucides dépassent ce que le repas permet
+    if(b.kind==='fixed'&&b.food.carbs>0&&b.food.carbs*b.g/100>T.carbs*0.6)b.g=Math.min(b.g,Math.max(b.list==='veg'?100:0,_r5(T.carbs*60/b.food.carbs)));
+  });
+  for(let it=0;it<8;it++)for(const kind in N){
+    const n=N[kind],grp=B.filter(b=>b.kind===kind&&!b.fixedG&&b.food[n]>0);if(!grp.length)continue;
+    let need=Math.max(0,T[n]-sum(n,grp));
+    const c1=grp.find(b=>b.name==='carbMain'),c2=grp.find(b=>b.name==='carbMain2');
+    const split=c1&&c2&&need/c1.food[n]*100>_planCap(c1)&&c1.food[n]<40;
+    grp.forEach(b=>{
+      const share=split&&b===c1?need/2:need;
+      const cap=split&&b===c1?200:_planCap(b);
+      let g=Math.min(cap,share/b.food[n]*100);
+      if(b===c2&&!split)g=0;
+      if(b.extra&&g<(b.food[n]>=40?15:50))g=0; // pas de miettes en plus
+      b.g=g;need-=b.food[n]*g/100;
+    });
+    full[n]=need>1;
   }
-  // Quantités réalistes : au-delà, le reste des protéines vient d'une dose de poudre
-  const capP=P?({Laitiers:300,Viandes:250,Poissons:250}[P.food.cat]||(P.food.id===41?300:P.food.id===40?200:0)):0;
-  if(P&&capP&&P.g>capP){
-    const ex=_planList('protExtra',regime)[0];
-    if(ex){P.g=capP;const xb={kind:'extra',list:'protExtra',opts:[ex],sel:0,food:ex,g:0};blocks.splice(1,0,xb);
-      for(let it=0;it<3;it++){
-        xb.g=Math.max(0,(tP-sum('prot',xb))/ex.prot*100);
-        if(C&&C.food.carbs>0)C.g=Math.max(0,(tC-sum('carbs',C))/C.food.carbs*100);
-        if(F&&F.food.fat>0)F.g=Math.max(0,(tF-sum('fat',F))/F.food.fat*100);
-      }}
-  }
-  if(C&&C.list==='fruit')C.g=Math.min(C.g,300);
-  // Fruit avant l'entraînement plafonné à 250 g : le reste en galettes de riz
-  if(C&&C.list==='carbPre'&&C.food.cat==='Fruits'&&C.g>250){
-    const ex=_planList('carbExtra',regime)[0];
-    if(ex){C.g=250;const xb={kind:'extra',list:'carbExtra',opts:[ex],sel:0,food:ex,g:0};blocks.push(xb);
-      xb.g=Math.max(0,(tC-sum('carbs',xb))/ex.carbs*100);}
-  }
-  blocks.forEach(b=>{if(!b.fixedG)b.g=_r5(b.g);});
-  const items=blocks.filter(b=>b.g>=10||(b.kind==='fat'&&b.g>0)); // pas de miettes
+  return full;
+}
+function _planRound(meal){
+  meal.blocks.forEach(b=>{if(b.fixedG)return;
+    b.g=_planIsEgg(b.food)?Math.round(b.g/55)*55:_r5(b.g);});
+  const items=meal.blocks.filter(b=>b.g>=(b.kind==='carb'?20:10)||(b.kind==='fat'&&b.g>0)); // pas de miettes
   const tot={kcal:0,prot:0,carbs:0,fat:0};
   items.forEach(b=>{const v=mc(b.food,b.g);tot.kcal+=v.kcal;tot.prot+=v.prot;tot.carbs+=v.carbs;tot.fat+=v.fat;});
-  const meal=MEALS.find(m=>m.key===key)||{label:key,icon:'🍽️'};
-  return{key,time,role,label:meal.label,icon:meal.icon,items,tot};
+  const m=MEALS.find(x=>x.key===meal.key)||{label:meal.key,icon:'🍽️'};
+  return{key:meal.key,time:meal.time,role:meal.role,label:m.label,icon:m.icon,items,tot};
 }
 function buildPlan(d){
   if(!profile)return null;
   const m=calcMacros(profile);if(!m)return null;
   const S=_planSettings(),on=isOn(d);
   const slots=on?(PLAN_ON[S.heure]||PLAN_ON.soir)[S.nbRepas]:PLAN_OFF[S.nbRepas];
-  const W=PLAN_W[on?'on':'off'];
+  const W=PLAN_W[on?'on':'off'],K=['prot','carbs','fat'];
   const target={kcal:on?m.kcalOn:m.kcalOff,prot:m.prot,carbs:on?m.glucOn:m.glucOff,fat:m.fat};
-  const sw=[0,1,2].map(i=>slots.reduce((s,sl)=>s+W[sl[2]][i],0));
-  const meals=slots.map(sl=>_planMeal(sl,target.prot*W[sl[2]][0]/sw[0],target.carbs*W[sl[2]][1]/sw[1],target.fat*W[sl[2]][2]/sw[2],S.regime));
+  const picks=_planPick(slots,S,d);
+  const T=slots.map(sl=>{const t={};K.forEach((k,i)=>{t[k]=target[k]*W[sl[2]][i]/slots.reduce((s,x)=>s+W[x[2]][i],0);});return t;});
+  // Ce qui ne rentre pas dans un repas est reporté sur ceux qui ont encore de la place
+  for(let r=0;r<12;r++){
+    const full=picks.map((ml,i)=>_planGrams(ml,T[i]));
+    let moved=false;
+    K.forEach((k,ki)=>{
+      const got=picks.reduce((s,ml)=>s+ml.blocks.reduce((a,b)=>a+b.food[k]*b.g/100,0),0),miss=target[k]-got;
+      if(Math.abs(miss)<2)return;
+      const free=slots.map((_,i)=>i).filter(i=>miss<0?T[i][k]>0:!full[i][k]);if(!free.length)return;
+      const w=free.reduce((s,i)=>s+W[slots[i][2]][ki],0);
+      free.forEach(i=>{T[i][k]=Math.max(0,T[i][k]+miss*W[slots[i][2]][ki]/w);});moved=true;
+    });
+    if(!moved||r===11)break;
+  }
+  const meals=picks.map(_planRound);
   const tot={kcal:0,prot:0,carbs:0,fat:0};
   meals.forEach(ml=>{for(const k in tot)tot[k]+=ml.tot[k];});
   return{on,S,target,meals,tot};
 }
 function _planFmtItem(b){
   let extra='';
-  if(b.food.id===40||b.food.id===42)extra=' <span style="color:#555">(≈ '+Math.max(1,Math.round(b.g/55))+' œufs)</span>';
+  if(_planIsEgg(b.food)){const n=Math.max(1,Math.round(b.g/55));extra=' <span style="color:#555">(≈ '+n+' œuf'+(n>1?'s':'')+')</span>';}
   if(b.food.cat==='Suppl. Proteines')extra=' <span style="color:#555">(≈ '+Math.round(b.g/30*10)/10+' dose)</span>';
   return b.g+' g '+esc(b.food.name)+extra;
 }
-function planSwap(key,list){
-  if(!profile)return;const S=_planSettings();
-  const opts=_planOpts(list,S.regime,key);if(opts.length<2)return;
-  const cur=_planSavedSel()[key+'|'+list];let i=opts.findIndex(o=>o.name===cur);if(i<0)i=0;
-  const next=opts[(i+1)%opts.length];
-  profile.plan=Object.assign({},S,{sel:Object.assign({},_planSavedSel(),{[key+'|'+list]:next.name})});
+// Dit clairement ce qui manque quand l'objectif ne rentre pas dans des portions normales
+function _planManque(P){
+  const g=P.target,t=P.tot,out=[];
+  if(g.prot-t.prot>Math.max(8,g.prot*0.05))out.push(Math.round(g.prot-t.prot)+' g de protéines');
+  if(g.carbs-t.carbs>Math.max(15,g.carbs*0.05))out.push(Math.round(g.carbs-t.carbs)+' g de glucides');
+  if(g.fat-t.fat>Math.max(8,g.fat*0.1))out.push(Math.round(g.fat-t.fat)+' g de lipides');
+  const aide=[];if(P.S.nbRepas<5)aide.push('ajoute un repas');
+  if(g.prot-t.prot>8&&P.S.poudre!=='oui')aide.push('active la poudre');
+  return out.length?'Il manque '+out.join(' et ')+' pour atteindre ton objectif avec des portions normales.'
+    +(aide.length?' Pour compléter : '+aide.join(' ou ')+'.':''):'';
+}
+function planSwap(key,name){
+  if(!profile)return;const P=buildPlan(date);if(!P)return;
+  const ml=P.meals.find(x=>x.key===key),b=ml&&ml.items.find(x=>x.name===name);if(!b||b.opts.length<2)return;
+  const next=b.opts[(b.opts.indexOf(b.food)+1)%b.opts.length];
+  profile.plan=Object.assign({},_planSettings(),{sel:Object.assign({},_planSavedSel(),{[key+'|'+name]:next.name})});
+  ls.set(PK,profile);renderPlan();
+}
+// Retire un choix ↔ : l'aliment de ce repas varie de nouveau d'un jour à l'autre
+function planUnpin(key,name){
+  if(!profile)return;const sel=Object.assign({},_planSavedSel());delete sel[key+'|'+name];
+  profile.plan=Object.assign({},_planSettings(),{sel});
+  ls.set(PK,profile);renderPlan();
+}
+function planPoudre(k){
+  if(!profile)return;const S=_planSettings(),l=S.poudreRepas||[];
+  profile.plan=Object.assign({},S,{poudreRepas:l.includes(k)?l.filter(x=>x!==k):[...l,k]});
   ls.set(PK,profile);renderPlan();
 }
 function planSet(field,val){
@@ -1856,8 +1951,13 @@ function renderPlan(){
       <div><div style="font-size:9px;color:#555;margin-bottom:2px">SÉANCE</div>${sel('heure',PLAN_HEURES)}</div>
       <div><div style="font-size:9px;color:#555;margin-bottom:2px">RÉGIME</div>${sel('regime',PLAN_REGIMES)}</div>
       <div><div style="font-size:9px;color:#555;margin-bottom:2px">REPAS / JOUR</div>${sel('nbRepas',{3:'3 repas',4:'4 repas',5:'5 repas'})}</div>
-      <div style="display:flex;align-items:flex-end"><div style="font-size:11px;font-weight:900;color:${P.on?'#ff4c00':'#888'}">${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div></div>
-    </div></div>`;
+      <div><div style="font-size:9px;color:#555;margin-bottom:2px">POUDRE DE PROTÉINE</div>${sel('poudre',{non:'Non',oui:'Oui'})}</div>
+    </div>
+    ${S.poudre==='oui'?`<div style="font-size:10px;color:#888;margin:10px 0 5px">Une dose (30 g) à quel moment ?</div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px">${Object.entries(PLAN_POUDRE).map(([k,l])=>{const a=(S.poudreRepas||[]).includes(k);return`<button onclick="planPoudre('${k}')" aria-pressed="${a}" style="background:${a?'#ff4c00':'#111'};border:1px solid ${a?'#ff4c00':'#2a2a35'};border-radius:14px;color:${a?'#fff':'#888'};padding:6px 11px;font-size:11px;font-weight:700;cursor:pointer">${l}</button>`;}).join('')}</div>`:''}
+    <div style="font-size:11px;font-weight:900;margin-top:10px;color:${P.on?'#ff4c00':'#888'}">${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div></div>`;
+  const manque=_planManque(P);
+  if(manque)html+=`<div class="card" style="padding:10px 12px;margin-bottom:10px;border-color:#ff880055;font-size:11px;color:#ff8800;line-height:1.5">⚠️ ${manque}</div>`;
   P.meals.forEach(ml=>{
     html+=`<div class="card" style="padding:12px 14px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
@@ -1865,7 +1965,8 @@ function renderPlan(){
         <div style="font-size:12px;color:#ff4c00;font-weight:700">${ml.time.replace(':','h')}</div></div>
       ${ml.items.map(b=>`<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #111">
         <div style="flex:1;font-size:12px;color:#ccc">${_planFmtItem(b)}</div>
-        ${b.opts.length>1?`<button onclick="planSwap('${ml.key}','${b.list}')" style="background:#111;border:1px solid #222;border-radius:4px;color:#888;padding:3px 8px;font-size:12px;cursor:pointer">↔</button>`:''}
+        ${b.pinned?`<button onclick="planUnpin('${ml.key}','${b.name}')" title="Choix fixé : toucher pour varier de nouveau" aria-label="Ne plus fixer cet aliment" style="background:#1a0a00;border:1px solid #ff4c0055;border-radius:4px;padding:3px 7px;font-size:11px;cursor:pointer">📌</button>`:''}
+        ${b.opts.length>1?`<button onclick="planSwap('${ml.key}','${b.name}')" style="background:#111;border:1px solid #222;border-radius:4px;color:#888;padding:3px 8px;font-size:12px;cursor:pointer">↔</button>`:''}
       </div>`).join('')}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
         <div style="font-size:10px;color:#555">${Math.round(ml.tot.kcal)} kcal · P ${Math.round(ml.tot.prot)} · G ${Math.round(ml.tot.carbs)} · L ${Math.round(ml.tot.fat)}</div>
@@ -1876,7 +1977,7 @@ function renderPlan(){
   const line=(l,v,tg,u)=>`<div style="text-align:center"><div style="font-size:8px;color:#555">${l}</div><div style="font-size:15px;font-weight:900;color:#eee">${Math.round(v)}${u}</div><div style="font-size:8px;color:#444">/ ${Math.round(tg)}${u}</div></div>`;
   html+=`<div class="card" style="padding:10px;display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:10px">
     ${line('KCAL',t.kcal,g.kcal,'')}${line('PROT.',t.prot,g.prot,'g')}${line('GLUC.',t.carbs,g.carbs,'g')}${line('LIP.',t.fat,g.fat,'g')}</div>
-    <div style="font-size:9px;color:#444;text-align:center;line-height:1.5">Plan indicatif : quantités cuites sauf mention « poudre » ou « flocons ».<br>En cas de problème médical, demande l'avis d'un professionnel de santé.</div>`;
+    <div style="font-size:9px;color:#444;text-align:center;line-height:1.5">Les aliments changent chaque jour. ↔ fixe un aliment pour ce repas, 📌 le laisse varier de nouveau.<br>Plan indicatif : quantités cuites sauf mention « poudre » ou « flocons ».<br>En cas de problème médical, demande l'avis d'un professionnel de santé.</div>`;
   ov.innerHTML=html;
 }
 
