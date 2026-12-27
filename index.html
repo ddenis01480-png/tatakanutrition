@@ -380,6 +380,7 @@ const MEALS=[
 ];
 const PPK={maintien:2.2,prise:2.5,seche:2.8,recompo:2.5};
 const DAYS_LBL=['L','M','M','J','V','S','D'];
+const DAYS_NOM=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
 const DEF_WATER=3000;
 
 const DB_BASE=[
@@ -1675,8 +1676,8 @@ const PLAN_LISTS={
   protSnack:{classique:[43,47,48,45,42],sanslactose:[42,4,20,41]},
   protDess:{classique:[47,43,45],sanslactose:[42]},
   carbMain:{classique:[60,63,66,68,65,64,72,61,73,62,74],vege:[72,63,73,60,74,68,61,66,64,65,62]},
-  carbBreak:{all:[67,69,71,79]},
-  carbPre:{all:[100,79,67,69]},
+  carbBreak:{all:[67,69,71,79,76]},
+  carbPre:{all:[100,76,79,67,69]},
   carbPain:{all:[69,71]},
   carbExtra:{all:[79,69]},
   veg:{all:[80,82,83,81,90,86,85,87,84]},
@@ -1790,6 +1791,11 @@ function _planPick(slots,S,d){
     const f=saved&&(b.opts.find(o=>o.name===saved)||DB.find(o=>o.name===saved&&_planFits(o,b.list,S.regime)));
     if(f){b.food=f;b.pinned=true;used.add(_planFam(f));if(!b.opts.includes(f))b.opts.push(f);}
   });
+  // Poudre demandée avant la séance : elle se prend avec de la crème de riz (↔ pour changer)
+  all.forEach(b=>{
+    const riz=!b.food&&b.name==='carbPre'&&_planPowderAt(S,b.key)&&b.base.find(f=>f.id===76);
+    if(riz){b.food=riz;used.add(_planFam(riz));}
+  });
   const auto=b=>{
     if(b.food)return;
     if(b.list==='powder'){b.food=b.opts[0];return;} // une seule marque de poudre à la fois, pas de rotation
@@ -1892,6 +1898,13 @@ function _planManque(P){
   return out.length?'Il manque '+out.join(' et ')+' pour atteindre ton objectif avec des portions normales.'
     +(aide.length?' Pour compléter : '+aide.join(' ou ')+'.':''):'';
 }
+// Explique pourquoi un moment coché pour la poudre n'est pas dans le plan du jour
+function _planInfoSeance(P){
+  if(!P.on)return'Jour de repos : pas de collation avant ni après séance. Elles apparaissent les jours d\'entraînement ('
+    +(DAYS_NOM.filter((_,i)=>profile.planning&&profile.planning[i]).join(', ')||'aucun coché')+', à régler dans Profil).';
+  if(P.S.nbRepas===3&&P.S.poudre==='oui'&&(P.S.poudreRepas||[]).includes('preworkout'))return'Avec 3 repas, il n\'y a pas de collation avant séance : passe à 4 ou 5 repas pour l\'avoir.';
+  return'';
+}
 function planSwap(key,name){
   if(!profile)return;const P=buildPlan(date);if(!P)return;
   const ml=P.meals.find(x=>x.key===key),b=ml&&ml.items.find(x=>x.name===name);if(!b||b.opts.length<2)return;
@@ -1946,6 +1959,7 @@ function renderPlan(){
   if(!P){ov.innerHTML=head+'<div class="card" style="padding:14px;font-size:12px;color:#888">Complète ton profil (poids, taille, âge) pour générer ton plan.</div>';return;}
   const S=P.S;
   const sel=(field,opts)=>`<select class="sel" style="font-size:12px;padding:6px" onchange="planSet('${field}',this.value)">${Object.entries(opts).map(([v,l])=>`<option value="${v}" ${String(S[field])===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
+  const info=_planInfoSeance(P);
   let html=head+`<div class="card" style="padding:10px 12px;margin-bottom:10px">
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
       <div><div style="font-size:9px;color:#555;margin-bottom:2px">SÉANCE</div>${sel('heure',PLAN_HEURES)}</div>
@@ -1955,7 +1969,8 @@ function renderPlan(){
     </div>
     ${S.poudre==='oui'?`<div style="font-size:10px;color:#888;margin:10px 0 5px">Une dose (30 g) à quel moment ?</div>
     <div style="display:flex;flex-wrap:wrap;gap:5px">${Object.entries(PLAN_POUDRE).map(([k,l])=>{const a=(S.poudreRepas||[]).includes(k);return`<button onclick="planPoudre('${k}')" aria-pressed="${a}" style="background:${a?'#ff4c00':'#111'};border:1px solid ${a?'#ff4c00':'#2a2a35'};border-radius:14px;color:${a?'#fff':'#888'};padding:6px 11px;font-size:11px;font-weight:700;cursor:pointer">${l}</button>`;}).join('')}</div>`:''}
-    <div style="font-size:11px;font-weight:900;margin-top:10px;color:${P.on?'#ff4c00':'#888'}">${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div></div>`;
+    <div style="font-size:11px;font-weight:900;margin-top:10px;color:${P.on?'#ff4c00':'#888'}">${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div>
+    ${info?`<div style="font-size:11px;color:#888;margin-top:4px;line-height:1.5">${info}</div>`:''}</div>`;
   const manque=_planManque(P);
   if(manque)html+=`<div class="card" style="padding:10px 12px;margin-bottom:10px;border-color:#ff880055;font-size:11px;color:#ff8800;line-height:1.5">⚠️ ${manque}</div>`;
   P.meals.forEach(ml=>{
