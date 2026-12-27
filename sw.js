@@ -1,4 +1,4 @@
-const CACHE='tatanka-v84';
+const CACHE='tatanka-v87';
 // Fichiers de l'appli : indispensables, mis en cache à l'installation
 const ASSETS=[
   '/',
