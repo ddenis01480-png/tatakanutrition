@@ -378,7 +378,10 @@ const MEALS=[
   {key:'snack2',label:'Encas 2',icon:'🥜'},
   {key:'dinner',label:'Dîner',icon:'🌙'},
 ];
-const PPK={maintien:2.2,prise:2.5,seche:2.8,recompo:2.5};
+const PPK={maintien:2.0,prise:2.2,seche:2.5,recompo:2.2}; // protéines par défaut (g/kg), les mêmes pour tous
+const PPK_MIN=1.2,PPK_MAX=3.5; // limites d'une valeur personnalisée
+const MG_REPERE={homme:20,femme:30}; // % de masse grasse au-delà duquel on passe au poids de référence (repère de calcul, pas une norme médicale)
+const MG_AVERT=30,MG_PERIME=60; // âge d'une mesure de masse grasse, en jours : avertissement dès 30, ignorée après 60
 const DAYS_LBL=['L','M','M','J','V','S','D'];
 const DAYS_NOM=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
 const DEF_WATER=3000;
@@ -615,13 +618,47 @@ function totals(d){
   MEALS.forEach(m=>(day[m.key]||[]).forEach(e=>{kcal+=e.kcal;prot+=e.prot;carbs+=e.carbs;fat+=e.fat}));
   return{kcal:Math.round(kcal),prot:+prot.toFixed(1),carbs:+carbs.toFixed(1),fat:+fat.toFixed(1)};
 }
+// ─── PROTÉINES : poids retenu et valeur en g/kg ────────────
+const _joursDepuis=ds=>Math.round((Date.parse(todayStr()+'T00:00:00Z')-Date.parse(ds+'T00:00:00Z'))/864e5);
+function ppkFor(p,obj){
+  const v=parseFloat((p&&p.ppkPerso||{})[obj]);
+  return v>=PPK_MIN&&v<=PPK_MAX?{v,perso:true}:{v:PPK[obj],perso:false};
+}
+// Poids le plus récent entre la dernière pesée et le Profil.
+// Un poids de Profil sans date (saisi avant cette version) ne cède qu'à une pesée de moins de 30 jours.
+function dernierPoids(p){
+  const prof=parseFloat(p.poids),today=todayStr();
+  const ds=Object.keys(weights).filter(d=>d<=today&&weights[d]>=30&&weights[d]<=300).sort().pop();
+  const pesee=ds&&(p.poidsDate?ds>=p.poidsDate:_joursDepuis(ds)<30);
+  return pesee?{kg:parseFloat(weights[ds]),date:ds,src:'pesee'}:{kg:prof,date:p.poidsDate||null,src:'profil'};
+}
+// Dernière masse grasse valable : le % enregistré, sinon l'estimation au mètre ruban du même jour
+function derniereMG(p){
+  const today=todayStr();
+  for(const ds of Object.keys(measures).filter(d=>d<=today).sort().reverse()){
+    const ms=measures[ds]||{},mg=parseFloat(ms.mg);
+    const est=ms.tour&&ms.cou?calcBF(p.genre||'homme',p.taille,ms.tour,ms.cou,ms.hip||0):null;
+    if(mg>=3&&mg<=60)return{mg,date:ds,ruban:mg===est};
+    if(est>=3)return{mg:est,date:ds,ruban:true};
+  }
+  return null;
+}
+function calcProt(p){
+  const poids=dernierPoids(p),mg=derniereMG(p),ppk=ppkFor(p,p.objectif||'maintien');
+  const repere=MG_REPERE[p.genre==='femme'?'femme':'homme'];
+  const age=mg?_joursDepuis(mg.date):null;
+  const etat=!mg?'aucune':age>MG_PERIME?'perimee':age>=MG_AVERT?'ancienne':'ok';
+  const reference=(etat==='ok'||etat==='ancienne')&&mg.mg>repere;
+  const kg=reference?poids.kg*(100-mg.mg)/(100-repere):poids.kg;
+  return{prot:Math.round(kg*ppk.v),kg,reference,poids,mg,age,etat,repere,ppk};
+}
 function calcMacros(p){
   if(!p)return null;
   const w=parseFloat(p.poids),t=parseFloat(p.taille),a=parseFloat(p.age);
   if(!w||!t||!a)return null;
   // Mode manuel
   if(p.manualMode&&p.manualKcalOn&&p.manualKcalOff){
-    const prot=Math.round(w*(PPK[p.objectif||'maintien']));
+    const pr=calcProt(p),prot=pr.prot;
     const fat=Math.round(w*0.8);
     const kcalOn=p.manualKcalOn+(adj.adjOn||0);
     const kcalOff=p.manualKcalOff+(adj.adjOff||0);
@@ -630,14 +667,14 @@ function calcMacros(p){
     return{tdee:Math.round((kcalOn*nbOn+kcalOff*nbOff)/7),kcalOn,kcalOff,prot,fat,
       glucOn:Math.max(20,Math.round((kcalOn-prot*4-fat*9)/4)),
       glucOff:Math.max(20,Math.round((kcalOff-prot*4-fat*9)/4)),
-      nbOn,nbOff,ppk:(PPK[p.objectif||'maintien']).toFixed(1),manual:true};
+      nbOn,nbOff,pr,manual:true};
   }
   const bmr=p.genre==='femme'?(10*w)+(6.25*t)-(5*a)-161:(10*w)+(6.25*t)-(5*a)+5;
   const am={sed:1.2,light:1.375,mod:1.55,active:1.725,vactive:1.9};
   const af=am[p.activite||'mod']||1.55;
   const tdee=bmr*af;
-  const ppk=PPK[p.objectif||'maintien'];
-  const prot=Math.round(w*ppk),fat=Math.round(w*0.8);
+  // Protéines sur le dernier poids connu ; calories et lipides restent sur le poids du Profil
+  const pr=calcProt(p),prot=pr.prot,fat=Math.round(w*0.8);
   const plan=p.planning||[0,1,1,1,0,1,1];
   const nbOn=plan.filter(Boolean).length,nbOff=7-nbOn;
   let kWeek=p.objectif==='prise'?tdee*7+400*nbOn:p.objectif==='seche'?tdee*7*0.82:p.objectif==='recompo'?tdee*7*0.92:tdee*7;
@@ -650,7 +687,7 @@ function calcMacros(p){
   return{tdee:Math.round(tdee),kcalOn,kcalOff,prot,fat,
     glucOn:Math.max(20,Math.round((kcalOn-protKcal-fatKcal)/4)),
     glucOff:Math.max(20,Math.round((kcalOff-protKcal-fatKcal)/4)),
-    nbOn,nbOff,ppk:ppk.toFixed(1)};
+    nbOn,nbOff,pr};
 }
 
 // Calcul %MG US Navy — formule Hodgdon & Beckett officielle
@@ -1838,6 +1875,8 @@ function _planGrams(meal,T){
       const cap=split&&b===c1?200:_planCap(b);
       let g=Math.min(cap,share/b.food[n]*100);
       if(b===c2&&!split)g=0;
+      // Un plat garde au moins 80 g de sa protéine principale (2 œufs), sauf si la poudre la remplace
+      if(b.name==='protMain'&&!B.some(x=>x.name==='powder'))g=Math.max(g,_planIsEgg(b.food)?110:80);
       if(b.extra&&g<(b.food[n]>=40?15:50))g=0; // pas de miettes en plus
       b.g=g;need-=b.food[n]*g/100;
     });
@@ -3155,6 +3194,75 @@ function confirmDeleteFood(id){
 }
 
 // ─── PROFIL ────────────────────────────────────────────────
+const _fmtPpk=v=>String(Math.round(v*100)/100).replace(/^(\d+)$/,'$1.0');
+const _fr=v=>(Math.round(v*10)/10).toLocaleString('fr-FR');
+const _frDate=ds=>new Date(ds+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
+// Carte « Mes protéines » : montre le poids utilisé, permet de corriger la masse grasse et de personnaliser les g/kg
+function renderProtCard(p,m){
+  const r=m.pr,obj=p.objectif||'maintien',prof=parseFloat(p.poids),taille=parseFloat(p.taille);
+  const nomObj={prise:'prise de masse',maintien:'maintien',seche:'sèche',recompo:'recomposition'}[obj];
+  const source=r.poids.src==='pesee'?'pesée du '+_frDate(r.poids.date):'poids du Profil';
+  const mgTxt=r.mg?_fr(r.mg.mg)+' % de masse grasse '+(r.mg.ruban?'estimée au mètre ruban':'enregistrée')+' le '+_frDate(r.mg.date):'';
+  const alerte=t=>`<div style="background:#1a0f00;border:1px solid #ff880055;border-radius:4px;padding:9px 10px;margin-top:10px;font-size:11px;color:#ff8800;line-height:1.5">⚠️ ${t}</div>`;
+  let avis='';
+  if(r.etat==='ancienne')avis+=alerte(`Ta mesure de masse grasse date de ${r.age} jours. Refais-la : après ${MG_PERIME} jours, elle ne sera plus utilisée${r.reference?' et le calcul reviendra à ton poids réel':''}.`);
+  if(r.etat==='perimee')avis+=alerte(`Ta dernière mesure de masse grasse (${_fr(r.mg.mg)} %) date de ${r.age} jours&nbsp;: elle n'est plus utilisée. Le calcul se fait sur ton poids réel. Refais une mesure pour l'affiner.`);
+  if(r.etat==='aucune'&&r.poids.kg/(taille/100)**2>=30)avis+=alerte('Aucune masse grasse enregistrée. Si la tienne est élevée, mesure-la : tes protéines seront calculées sur un poids plus adapté.');
+  if(Math.abs(r.poids.kg-prof)>=0.1)avis+=`<div style="font-size:11px;color:#888;margin-top:10px;line-height:1.5">Tes calories et tes lipides restent calculés sur le poids de ton Profil (${_fr(prof)} kg). Mets-le à jour si tu veux qu'ils suivent.</div>`;
+  return`<div class="card" id="prot-card">
+    <div class="ct">🥩 Mes protéines</div>
+    <div style="font-size:28px;font-weight:900;color:#00b4d8">${m.prot} g <span style="font-size:12px;color:#888;font-weight:400">par jour</span></div>
+    <div style="font-size:12px;color:#aaa;margin-top:2px">${_fmtPpk(r.ppk.v).replace('.',',')} g/kg (${r.ppk.perso?'ta valeur personnalisée':'valeur par défaut'}, ${nomObj}) × ${_fr(r.kg)} kg</div>
+    <div style="font-size:12px;color:#ccc;margin-top:10px;line-height:1.5"><b style="color:${r.reference?'#ffd60a':'#2ecc71'}">Calcul sur ton poids ${r.reference?'de référence':'réel'}.</b>
+      ${r.reference?`Ton poids réel est de ${_fr(r.poids.kg)} kg (${source}), avec ${mgTxt}.`:`${_fr(r.poids.kg)} kg (${source})${mgTxt&&r.etat!=='perimee'?', '+mgTxt:''}.`}</div>
+    ${avis}
+    <div class="g2" style="margin-top:14px">
+      <div><label for="pr-mg">Ma masse grasse (%)</label><input class="inp" id="pr-mg" type="number" inputmode="decimal" step="0.1" placeholder="${r.mg?r.mg.mg:'18'}">
+        <button onclick="saveProtMG()" style="width:100%;margin-top:6px;background:none;border:1px solid #ff8800;border-radius:4px;color:#ff8800;padding:10px;font-size:12px;font-weight:700;cursor:pointer">Corriger</button></div>
+      <div><label for="pr-ppk">Mes g/kg (facultatif)</label><input class="inp" id="pr-ppk" type="number" inputmode="decimal" step="0.1" value="${r.ppk.perso?r.ppk.v:''}" placeholder="${_fmtPpk(PPK[obj])}">
+        <button onclick="savePpk()" style="width:100%;margin-top:6px;background:none;border:1px solid #00b4d8;border-radius:4px;color:#00b4d8;padding:10px;font-size:12px;font-weight:700;cursor:pointer">Appliquer</button></div>
+    </div>
+    ${r.ppk.perso?`<button onclick="resetPpk()" style="width:100%;margin-top:8px;background:none;border:1px solid #2a2a35;border-radius:4px;color:#888;padding:9px;font-size:12px;font-weight:700;cursor:pointer">↺ Revenir à la valeur par défaut (${_fmtPpk(PPK[obj]).replace('.',',')} g/kg)</button>`:''}
+    <div style="font-size:10px;color:#666;margin-top:10px;line-height:1.5">Au-delà de ${MG_REPERE.homme} % de masse grasse (homme) ou ${MG_REPERE.femme} % (femme), les protéines sont calculées sur un poids de référence tiré de ta masse maigre. Ce sont des repères de calcul propres à l'appli, pas des normes médicales.</div>
+  </div>`;
+}
+const _numSaisi=id=>parseFloat(String(document.getElementById(id)?.value||'').replace(',','.'));
+// Enregistre la masse grasse corrigée à la date du jour ; les autres jours et les autres mesures ne changent pas
+function saveProtMG(confirme){
+  const v=_numSaisi('pr-mg'),ds=todayStr();
+  if(!(v>=3&&v<=60)){toast('Saisis un pourcentage entre 3 et 60','#e74c3c');return;}
+  const deja=parseFloat((measures[ds]||{}).mg);
+  if(deja&&deja!==v&&!confirme){
+    document.getElementById('confirm-modal')?.remove();
+    const div=document.createElement('div');div.id='confirm-modal';div.className='modal-bg';
+    div.innerHTML=`<div class="modal" style="padding-bottom:24px">
+      <div class="modal-title">Remplacer la mesure d'aujourd'hui ?</div>
+      <div style="font-size:12px;color:#888;margin-bottom:16px">Tu as déjà ${_fr(deja)} % enregistré aujourd'hui. Il sera remplacé par ${_fr(v)} %.</div>
+      <div style="display:flex;gap:8px">
+        <button onclick="saveProtMG(true)" style="flex:1;background:#ff8800;border:none;border-radius:4px;color:#fff;font-weight:900;padding:12px;cursor:pointer">Remplacer</button>
+        <button onclick="document.getElementById('confirm-modal').remove()" style="flex:1;background:none;border:1px solid #1c1c22;border-radius:4px;color:#888;padding:12px;cursor:pointer">Annuler</button>
+      </div></div>`;
+    document.body.appendChild(div);return;
+  }
+  document.getElementById('confirm-modal')?.remove();
+  _syncInputsToProfile();ls.set(PK,profile);
+  measures[ds]=Object.assign({tour:'',mg:'',cou:'',hip:''},measures[ds],{mg:v});
+  ls.set(MK,measures);render();toast('✅ Masse grasse enregistrée : '+_fr(v)+' %','#ff8800');
+}
+function savePpk(){
+  const brut=String(document.getElementById('pr-ppk')?.value||'').trim(),champ=document.getElementById('pr-ppk');
+  if(!brut&&!(champ&&champ.validity&&champ.validity.badInput)){resetPpk();return;}
+  const v=_numSaisi('pr-ppk');
+  if(!(v>=PPK_MIN&&v<=PPK_MAX)){toast('Entre '+_fr(PPK_MIN)+' et '+_fr(PPK_MAX)+' g/kg : hors de ces limites, la valeur est trop basse ou inutilement haute','#e74c3c');return;}
+  _syncInputsToProfile();
+  profile.ppkPerso=Object.assign({},profile.ppkPerso,{[profile.objectif||'maintien']:Math.round(v*100)/100});
+  ls.set(PK,profile);render();toast('✅ Protéines personnalisées','#00b4d8');
+}
+function resetPpk(){
+  _syncInputsToProfile();
+  const perso=Object.assign({},profile.ppkPerso);delete perso[profile.objectif||'maintien'];
+  profile.ppkPerso=perso;ls.set(PK,profile);render();toast('↺ Valeur par défaut appliquée','#00b4d8');
+}
 function renderP(){
   const p=profile||{poids:'',taille:'',age:'',genre:'homme',activite:'mod',objectif:'maintien',planning:[0,1,1,1,0,1,1],waterTarget:3000,manualMode:false};
   const m=calcMacros(profile);
@@ -3195,10 +3303,10 @@ function renderP(){
     </div>
     <div style="margin-bottom:12px"><label>Objectif</label>
       <div style="display:flex">
-        <button class="obj-btn ${p.objectif==='prise'?'active':''}" onclick="setObjP('prise')">💪 MASSE<br><small style="font-weight:400;font-size:9px">+400kcal·2.5g/kg</small></button>
-        <button class="obj-btn ${p.objectif==='maintien'?'active':''}" onclick="setObjP('maintien')">⚖️ MAINTIEN<br><small style="font-weight:400;font-size:9px">TDEE·2.2g/kg</small></button>
-        <button class="obj-btn ${p.objectif==='seche'?'active':''}" onclick="setObjP('seche')">🔥 SÈCHE<br><small style="font-weight:400;font-size:9px">-18%·2.8g/kg</small></button>
-        <button class="obj-btn ${p.objectif==='recompo'?'active':''}" onclick="setObjP('recompo')">🔄 RECOMPO<br><small style="font-weight:400;font-size:9px">-8%·2.5g/kg</small></button>
+        <button class="obj-btn ${p.objectif==='prise'?'active':''}" onclick="setObjP('prise')">💪 MASSE<br><small style="font-weight:400;font-size:9px">+400kcal·${_fmtPpk(ppkFor(p,'prise').v)}g/kg</small></button>
+        <button class="obj-btn ${p.objectif==='maintien'?'active':''}" onclick="setObjP('maintien')">⚖️ MAINTIEN<br><small style="font-weight:400;font-size:9px">TDEE·${_fmtPpk(ppkFor(p,'maintien').v)}g/kg</small></button>
+        <button class="obj-btn ${p.objectif==='seche'?'active':''}" onclick="setObjP('seche')">🔥 SÈCHE<br><small style="font-weight:400;font-size:9px">-18%·${_fmtPpk(ppkFor(p,'seche').v)}g/kg</small></button>
+        <button class="obj-btn ${p.objectif==='recompo'?'active':''}" onclick="setObjP('recompo')">🔄 RECOMPO<br><small style="font-weight:400;font-size:9px">-8%·${_fmtPpk(ppkFor(p,'recompo').v)}g/kg</small></button>
       </div>
     </div>
     <div style="margin-bottom:14px"><label>Jours d'entraînement (ON)</label>
@@ -3210,6 +3318,8 @@ function renderP(){
     <button class="btn" id="save-btn" style="width:100%;margin-bottom:8px" onclick="saveP()">💾 Sauvegarder</button>
     <button onclick="doSignOut()" style="width:100%;background:none;border:1px solid #e74c3c;border-radius:4px;color:#e74c3c;padding:10px;font-size:13px;font-weight:700;cursor:pointer">🚪 Se déconnecter</button>
   </div>`;
+
+  if(m)html+=renderProtCard(p,m);
 
   // Mode manuel
   html+=`<div class="card">
@@ -3298,7 +3408,7 @@ function renderP(){
         </div>
       </div>
       <div class="g4">
-        ${[['TDEE','#555',m.tdee+'k','kcal/j'],['PROT.','#00b4d8',m.prot+'g',m.ppk+'g/kg'],['LIP.','#ff8800',m.fat+'g','0.8g/kg'],['HEBDO','#9b59b6',Math.round(m.kcalOn*m.nbOn+m.kcalOff*m.nbOff)+'k','total']].map(([l,c,v,s])=>`
+        ${[['TDEE','#555',m.tdee+'k','kcal/j'],['PROT.','#00b4d8',m.prot+'g',_fmtPpk(m.pr.ppk.v)+'g/kg'+(m.pr.reference?' réf.':'')],['LIP.','#ff8800',m.fat+'g','0.8g/kg'],['HEBDO','#9b59b6',Math.round(m.kcalOn*m.nbOn+m.kcalOff*m.nbOff)+'k','total']].map(([l,c,v,s])=>`
         <div style="background:#111;border:1px solid ${c}22;border-radius:4px;padding:8px;text-align:center">
           <div style="font-size:8px;color:${c}66">${l}</div>
           <div style="font-size:15px;font-weight:900;color:${c}">${v}</div>
@@ -3356,6 +3466,7 @@ function saveBFToToday(){
   measures[date].cou=parseFloat(neck);
   if(hip)measures[date].hip=parseFloat(hip);
   ls.set(MK,measures);
+  _syncInputsToProfile();ls.set(PK,profile);render(); // les protéines peuvent changer
   const poids=weights[date]||parseFloat(profile?.poids)||0;
   const kgGras=poids>0?+(poids*bf/100).toFixed(1):null;
   const kgMaigre=poids>0?+(poids-kgGras).toFixed(1):null;
@@ -3366,6 +3477,7 @@ function _syncInputsToProfile(){
   if(!profile)profile={poids:'',taille:'',age:'',genre:'homme',activite:'mod',objectif:'maintien',planning:[0,1,1,1,0,1,1],waterTarget:3000,manualMode:false};
   const gv=id=>{const el=document.getElementById(id);return el?el.value:null};
   const pp=gv('pp'),pt=gv('pt'),pa=gv('pa'),pg=gv('pg'),pac=gv('pac'),pwt=gv('pwt');
+  if(pp&&parseFloat(pp)!==parseFloat(profile.poids))profile.poidsDate=todayStr(); // date du poids, pour le comparer aux pesées
   if(pp)profile.poids=pp;if(pt)profile.taille=pt;if(pa)profile.age=pa;
   if(pg)profile.genre=pg;if(pac)profile.activite=pac;
   if(pwt&&+pwt>0)profile.waterTarget=+pwt;
