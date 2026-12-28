@@ -1680,31 +1680,23 @@ function copierJour(fromDs){
 // ─── PLAN ALIMENTAIRE (Premium) ────────────────────────────
 // Construit une journée type à partir des macros du jour, avec équivalences.
 const PLAN_DEF={heure:'soir',nbRepas:4,regime:'classique',poudre:'non',poudreRepas:[]};
-// Moments où l'utilisateur peut demander une dose de poudre (jamais ajoutée ailleurs)
-const PLAN_POUDRE={breakfast:'Petit-déj',lunch:'Déjeuner',preworkout:'Avant séance',postworkout:'Après séance',snack:'Encas',dinner:'Dîner'};
+// Repas et collations où l'utilisateur peut demander une dose de poudre (jamais ajoutée ailleurs).
+// Le pré et le post-training ont leurs propres aliments : voir _planOrg.
+const PLAN_POUDRE={breakfast:'Petit-déj',lunch:'Déjeuner',snack:'Collations',dinner:'Dîner'};
 const PLAN_HEURES={matin:'Matin (≈7h)',midi:'Midi (≈12h)',aprem:'Fin d\'après-midi (≈17h)',soir:'Soir (≈19h)'};
 const PLAN_REGIMES={classique:'Classique',sansporc:'Sans porc',vege:'Végétarien',sanslactose:'Sans lactose'};
-// Créneaux [clé repas, heure, rôle] — rôle : main / pre / post / snack
-const PLAN_ON={
-  matin:{3:[['postworkout','8:30','post'],['lunch','12:30','main'],['dinner','19:30','main']],
-         4:[['preworkout','6:15','pre'],['postworkout','8:30','post'],['lunch','12:30','main'],['dinner','19:30','main']],
-         5:[['preworkout','6:15','pre'],['postworkout','8:30','post'],['lunch','12:30','main'],['snack2','16:30','snack'],['dinner','19:30','main']]},
-  midi:{3:[['breakfast','7:30','main'],['postworkout','13:30','post'],['dinner','19:30','main']],
-        4:[['breakfast','7:30','main'],['preworkout','10:30','pre'],['postworkout','13:30','post'],['dinner','19:30','main']],
-        5:[['breakfast','7:30','main'],['preworkout','10:30','pre'],['postworkout','13:30','post'],['snack2','16:30','snack'],['dinner','19:30','main']]},
-  aprem:{3:[['breakfast','7:30','main'],['lunch','12:30','main'],['postworkout','19:00','post']],
-         4:[['breakfast','7:30','main'],['lunch','12:30','main'],['preworkout','15:30','pre'],['postworkout','19:00','post']],
-         5:[['breakfast','7:30','main'],['lunch','12:30','main'],['preworkout','15:30','pre'],['postworkout','18:45','post'],['dinner','20:45','main']]},
-  soir:{3:[['breakfast','7:30','main'],['lunch','12:30','main'],['postworkout','20:45','post']],
-        4:[['breakfast','7:30','main'],['lunch','12:30','main'],['preworkout','17:30','pre'],['postworkout','20:45','post']],
-        5:[['breakfast','7:30','main'],['snack1','10:30','snack'],['lunch','12:30','main'],['preworkout','17:30','pre'],['postworkout','20:45','post']]}
+// Trois catégories indépendantes : repas principaux, collations, péri-entraînement (pré et post).
+// Le moteur travaille sur des listes : ajouter un 4e repas principal demande seulement une clé de plus ici et dans MEALS.
+const PLAN_MAINS=['breakfast','lunch','dinner'],PLAN_SNACKS=['snack1','snack2'],PLAN_PERI={pre:'preworkout',post:'postworkout'};
+const PLAN_TIMES={
+  repos:{breakfast:'7:30',snack1:'10:30',lunch:'12:30',snack2:'16:30',dinner:'19:30'},
+  matin:{preworkout:'6:15',postworkout:'8:15',breakfast:'9:15',snack1:'10:45',lunch:'12:45',snack2:'16:30',dinner:'19:30'},
+  midi:{breakfast:'7:30',snack1:'9:30',preworkout:'10:30',postworkout:'13:15',lunch:'14:15',snack2:'16:30',dinner:'19:30'},
+  aprem:{breakfast:'7:30',snack1:'10:30',lunch:'12:30',snack2:'14:45',preworkout:'15:30',postworkout:'18:30',dinner:'19:45'},
+  soir:{breakfast:'7:30',snack1:'10:30',lunch:'12:30',snack2:'16:00',preworkout:'17:30',postworkout:'20:15',dinner:'21:00'}
 };
-const PLAN_OFF={3:[['breakfast','7:30','main'],['lunch','12:30','main'],['dinner','19:30','main']],
-  4:[['breakfast','7:30','main'],['lunch','12:30','main'],['snack2','16:30','snack'],['dinner','19:30','main']],
-  5:[['breakfast','7:30','main'],['snack1','10:30','snack'],['lunch','12:30','main'],['snack2','16:30','snack'],['dinner','19:30','main']]};
-// Poids de répartition par rôle (protéines, glucides, lipides)
-const PLAN_W={on:{main:[1,0.9,1.3],pre:[0.6,1.1,0.2],post:[1.2,1.7,0.5],snack:[0.7,0.6,0.9]},
-              off:{main:[1,1,1],pre:[0.6,0.8,0.5],post:[1,1,1],snack:[0.7,0.6,0.9]}};
+const PLAN_PART_ENCAS=0.45; // une collation pèse un peu moins de la moitié d'un repas principal
+const PLAN_GROS={kcal:1000,g:1000},PLAN_PROT_MIN=0.3; // seuils d'alerte : repas trop copieux, protéines par kilo et par repas
 // Listes d'équivalences (id des aliments de la base) par type de bloc et par régime.
 // L'ordre compte : le plan avance dans la liste d'un repas à l'autre pour varier.
 const PLAN_LISTS={
@@ -1714,7 +1706,6 @@ const PLAN_LISTS={
   protDess:{classique:[47,43,45],sanslactose:[42]},
   carbMain:{classique:[60,63,66,68,65,64,72,61,73,62,74],vege:[72,63,73,60,74,68,61,66,64,65,62]},
   carbBreak:{all:[67,69,71,79,76]},
-  carbPre:{all:[100,76,79,67,69]},
   carbPain:{all:[69,71]},
   carbExtra:{all:[79,69]},
   veg:{all:[80,82,83,81,90,86,85,87,84]},
@@ -1737,7 +1728,7 @@ function _planFits(f,list,regime){
   if(regime==='sanslactose'&&f.cat==='Laitiers')return false;
   const pK=f.prot*4/f.kcal,cK=f.carbs*4/f.kcal,fK=f.fat*9/f.kcal;
   if(list==='protMain'||list==='protBreak'||list==='protSnack')return pK>=0.55&&!_planIsPowder(f);
-  if(list==='carbMain'||list==='carbBreak'||list==='carbPre')return cK>=0.6&&fK<=0.25&&f.cat!=='Fruits'&&f.cat!=='Legumes'||(list==='carbPre'&&f.cat==='Fruits');
+  if(list==='carbMain'||list==='carbBreak')return cK>=0.6&&fK<=0.25&&f.cat!=='Fruits'&&f.cat!=='Legumes';
   if(list==='fruit')return f.cat==='Fruits';
   if(list==='veg')return f.cat==='Legumes';
   if(list==='fatMain'||list==='fatSnack')return fK>=0.6;
@@ -1758,8 +1749,8 @@ function _planHabits(d){
   });});});
   _planHabCache={d,res};return res;
 }
-// Repas équivalents pour lire les habitudes (le plan peut renommer un repas en « après training »)
-const PLAN_MEAL_ALIAS={postworkout:['postworkout','dinner','lunch'],preworkout:['preworkout','snack2','snack1'],snack1:['snack1','snack2'],snack2:['snack2','snack1']};
+// Repas équivalents pour lire les habitudes
+const PLAN_MEAL_ALIAS={snack1:['snack1','snack2'],snack2:['snack2','snack1']};
 // Aliments possibles pour un bloc : d'abord les habitudes du repas, puis la liste de base
 function _planOpts(list,regime,key,d){
   const base=_planList(list,regime);
@@ -1782,13 +1773,43 @@ function _planSettings(){return Object.assign({},PLAN_DEF,(profile&&profile.plan
 function _planPowderAt(S,key){
   return S.poudre==='oui'&&(S.poudreRepas||[]).includes(/^snack/.test(key)?'snack':key);
 }
+// ── Organisation de la journée : { on:{mains,snacks,pre,post}, off:{mains,snacks}, pre:[aliments], post:[aliments], favs:[{id,nom,items}] }
+// Tant que rien n'est enregistré, elle est déduite des anciens réglages sans rien écrire (voir _planOrgDepart).
+function _planPeriItem(f,g){return{id:f.id,name:f.name,cat:f.cat||'',kcal:f.kcal,prot:f.prot,carbs:f.carbs,fat:f.fat,g};}
+function _planOrgDepart(){
+  const p=profile&&profile.plan,tout=()=>PLAN_MAINS.slice();
+  if(!p)return{on:{mains:tout(),snacks:[],pre:false,post:false},off:{mains:tout(),snacks:[]},pre:[],post:[],favs:[]};
+  const S=_planSettings(),n=S.nbRepas,sel=_planSavedSel(),coche=k=>S.poudre==='oui'&&(S.poudreRepas||[]).includes(k);
+  // La poudre déjà choisie avec ↔ pour cette prise, sinon la première de la liste
+  const poudre=k=>[sel[k+'|powder'],sel[k+'|protSnack']].map(x=>x&&DB.find(f=>f.name===x)).find(f=>f&&_planIsPowder(f))||_planList('powder',S.regime)[0];
+  const riz=DB.find(f=>f.id===76),dose=k=>coche(k)?[poudre(k)].filter(Boolean).map(f=>_planPeriItem(f,30)):[];
+  const pre=dose('preworkout');if(pre.length&&riz)pre.push(_planPeriItem(riz,50));
+  return{
+    on:{mains:tout(),snacks:n===5&&S.heure!=='aprem'?[S.heure==='soir'?'snack1':'snack2']:[],pre:n>=4||coche('preworkout'),post:coche('postworkout')||(n===5&&S.heure==='aprem')},
+    off:{mains:tout(),snacks:n===5?['snack1','snack2']:n===4?['snack2']:[]},
+    pre,post:dose('postworkout'),favs:[]};
+}
+function _planOrg(){
+  const o=profile&&profile.plan&&profile.plan.org;if(!o)return _planOrgDepart();
+  const jour=(j,peri)=>Object.assign({mains:PLAN_MAINS.slice(),snacks:[]},peri?{pre:false,post:false}:{},j||{});
+  return{on:jour(o.on,true),off:jour(o.off),pre:o.pre||[],post:o.post||[],favs:o.favs||[]};
+}
+// Seul endroit qui enregistre l'organisation. Les anciens réglages (nbRepas, poudre, choix ↔) restent tels quels.
+function _planOrgSave(o){
+  profile.plan=Object.assign({},(profile&&profile.plan)||PLAN_DEF,{org:o});
+  ls.set(PK,profile);
+}
+// Modifie les autres réglages du plan. Un tout nouveau plan reçoit d'emblée son organisation.
+function _planMaj(x){
+  const org=profile.plan?{}:{org:_planOrgDepart()};
+  profile.plan=Object.assign({},_planSettings(),org,x);
+}
 // Blocs d'un repas : [macro, nom du bloc, liste d'aliments, quantité fixe]. Les blocs « en plus » (extra)
 // ne servent que si l'aliment principal atteint sa portion maximale.
 function _planBlocks(key,role,powder){
   const pw=powder?[['prot','powder','powder',30]]:[];
-  if(role==='pre')return[['carb','carbPre','carbPre'],...pw,['prot','protSnack','protSnack'],['carb','fruit','fruit',0,1],['carb','carbExtra','carbExtra',0,1]];
   if(role==='snack')return[...pw,['prot','protSnack','protSnack'],['carb','fruit','fruit'],['fat','fatSnack','fatSnack'],['carb','carbExtra','carbExtra',0,1]];
-  if(key==='breakfast')return[...pw,['prot','protBreak','protBreak'],['prot','protBreak2','protBreak',0,1],['carb','carbBreak','carbBreak'],['carb','carbBreak2','carbBreak',0,1],['fixed','fruit','fruit',130],['fat','fatSnack','fatSnack']];
+  if(key==='breakfast')return[...pw,['prot','protBreak','protBreak'],['prot','protBreak2','protBreak',0,1],['prot','protDess','protDess',0,1],['carb','carbBreak','carbBreak'],['carb','carbBreak2','carbBreak',0,1],['fixed','fruit','fruit',130],['fat','fatSnack','fatSnack']];
   return[...pw,['prot','protMain','protMain'],['carb','carbMain','carbMain'],['carb','carbMain2','carbMain',0,1],['fixed','veg','veg',200],['fat','fatMain','fatMain'],
     ['prot','protDess','protDess',0,1],['carb','carbPain','carbPain',0,1],['carb','fruit','fruit',0,1]];
 }
@@ -1816,22 +1837,20 @@ function _planCap(b){
 const _planFam=f=>f.name.toLowerCase().split(' ')[0]; // « Riz blanc » et « Riz complet » = même famille
 // Choisit les aliments de toute la journée : le choix ↔ de l'utilisateur d'abord, sinon une rotation
 // selon la date et le repas, en évitant de servir deux fois la même famille dans la journée.
-function _planPick(slots,S,d){
-  const day=Math.round(Date.parse(d+'T00:00:00Z')/864e5),sel=_planSavedSel(),used=new Set();
-  const pos={breakfast:0,lunch:0,dinner:1,postworkout:2,snack1:0,snack2:1,preworkout:2};
+function _planPick(slots,S,d,peri,alertes){
+  const day=Math.round(Date.parse(d+'T00:00:00Z')/864e5),sel=_planSavedSel(),used=new Set(peri.flatMap(p=>p.items.map(b=>_planFam(b.food))));
+  const pos={breakfast:0,lunch:0,dinner:1,snack1:0,snack2:1};
   const meals=slots.map(([key,time,role])=>({key,time,role,blocks:_planBlocks(key,role,_planPowderAt(S,key))
     .map(([kind,name,list,fixedG,extra])=>({key,kind,name,list,fixedG:fixedG||0,extra:!!extra,g:0,..._planOpts(list,S.regime,key,d)}))
     .filter(b=>b.opts.length)}));
   const all=meals.flatMap(m=>m.blocks);
+  // Un aliment fixé n'est jamais remplacé en silence : s'il ne peut pas être servi, l'écran le dit
   all.forEach(b=>{
-    const saved=sel[b.key+'|'+b.name];
-    const f=saved&&(b.opts.find(o=>o.name===saved)||DB.find(o=>o.name===saved&&_planFits(o,b.list,S.regime)));
-    if(f){b.food=f;b.pinned=true;used.add(_planFam(f));if(!b.opts.includes(f))b.opts.push(f);}
-  });
-  // Poudre demandée avant la séance : elle se prend avec de la crème de riz (↔ pour changer)
-  all.forEach(b=>{
-    const riz=!b.food&&b.name==='carbPre'&&_planPowderAt(S,b.key)&&b.base.find(f=>f.id===76);
-    if(riz){b.food=riz;used.add(_planFam(riz));}
+    const saved=sel[b.key+'|'+b.name];if(!saved)return;
+    const f=b.opts.find(o=>o.name===saved)||DB.find(o=>o.name===saved)||(_planHabits(d)[saved]||{}).food;
+    const ex=PLAN_EXCL[S.regime],interdit=f&&((ex&&ex.test(f.name))||(S.regime==='vege'&&(f.cat==='Viandes'||f.cat==='Poissons'))||(S.regime==='sanslactose'&&f.cat==='Laitiers'));
+    if(!f||interdit){alertes.push({txt:'« '+saved+' », que tu as fixé avec ↔, n\'est pas servi : '+(f?'il ne va pas avec ton régime.':'il n\'est plus dans ta base d\'aliments.')+' Ton choix reste enregistré.'});return;}
+    b.food=f;b.pinned=true;used.add(_planFam(f));if(!b.opts.includes(f))b.opts.push(f);
   });
   const auto=b=>{
     if(b.food)return;
@@ -1855,11 +1874,10 @@ function _planPick(slots,S,d){
   meals.forEach(m=>{m.blocks=m.blocks.filter(b=>b.food);});
   return meals;
 }
-// Calcule les grammes d'un repas pour approcher ses cibles P/G/L sans dépasser les portions maximales.
-// Renvoie les macros qui ne rentrent pas, pour les reporter sur un autre repas.
+// Portions normales d'un repas : point de départ de l'équilibrage de la journée (voir _planEquilibre).
 function _planGrams(meal,T){
   const B=meal.blocks,sum=(n,skip)=>B.reduce((s,b)=>skip.includes(b)?s:s+b.food[n]*b.g/100,0);
-  const N={prot:'prot',carb:'carbs',fat:'fat'},full={prot:false,carbs:false,fat:false};
+  const N={prot:'prot',carb:'carbs',fat:'fat'};
   B.forEach(b=>{b.g=b.fixedG;
     if(b.kind==='fixed'&&b.food.portion)b.g=Math.max(1,Math.round(b.fixedG/b.food.portion.g))*b.food.portion.g;
     // Légumes / fruit : quantité réduite si leurs glucides dépassent ce que le repas permet
@@ -1880,45 +1898,92 @@ function _planGrams(meal,T){
       if(b.extra&&g<(b.food[n]>=40?15:50))g=0; // pas de miettes en plus
       b.g=g;need-=b.food[n]*g/100;
     });
-    full[n]=need>1;
   }
-  return full;
 }
-function _planRound(meal){
-  meal.blocks.forEach(b=>{if(b.fixedG)return;
-    b.g=_planIsEgg(b.food)?Math.round(b.g/55)*55:_r5(b.g);});
-  const items=meal.blocks.filter(b=>b.g>=(b.kind==='carb'?20:10)||(b.kind==='fat'&&b.g>0)); // pas de miettes
+// Portion minimale, maximale et pas d'ajustement d'un aliment (en grammes)
+function _planBornes(b){
+  const f=b.food,dense=f.carbs>=40,egg=_planIsEgg(f);let mn,mx,pas=5;
+  if(b.name==='powder')mn=mx=30;
+  else if(b.list==='veg'){mn=100;mx=300;}
+  else if(b.list==='fruit'){mn=80;mx=200;
+    const p=f.portion&&f.portion.g;if(p>=80&&p<=250){pas=mn=p;mx=Math.max(p,Math.floor(200/p)*p);}} // fruits entiers
+  else if(b.kind==='fat'){mx=_planCap(b);mn=f.fat>=90?5:f.id===127?40:10;}
+  else if(b.kind==='prot'){mx=_planCap(b);mn=egg?(b.name==='protMain'?110:55):b.name==='protMain'?80:f.cat==='Laitiers'?100:60;if(egg)pas=55;}
+  else{mx=_planCap(b);mn=dense?30:80;}
+  return{mn:Math.min(mn,mx),mx,pas};
+}
+// Équilibre toute la journée d'un coup : parmi les portions autorisées, cherche celles qui atteignent l'objectif restant,
+// répartissent régulièrement les protéines entre les repas principaux et s'éloignent le moins des portions normales.
+// Le pré et le post n'entrent pas ici : leurs macros sont déjà retirées de « reste ».
+function _planEquilibre(picks,reste,cible){
+  const K=['prot','carbs','fat'],part=(m,s)=>m.role==='main'?1:s,W=picks.reduce((s,m)=>s+part(m,PLAN_PART_ENCAS),0)||1;
+  const but=k=>picks.map(m=>Math.max(1,reste[k]*part(m,PLAN_PART_ENCAS)/W)),pB=but('prot'),cB=but('carbs');
+  picks.forEach((m,i)=>{
+    const T={};K.forEach(k=>{T[k]=Math.max(0,reste[k]*part(m,PLAN_PART_ENCAS)/W);});
+    _planGrams(m,T);
+    m.blocks.forEach(b=>{
+      Object.assign(b,_planBornes(b),{i});
+      const sert=b.pinned||!b.extra||b.g>0;
+      b.g0=Math.min(b.mx,Math.max(b.mn,Math.round((b.g||b.mn)/b.pas)*b.pas));
+      b.libre=!b.pinned&&(b.extra||b.kind==='fat'||b.list==='fruit'); // peut disparaître du repas
+      b.g=sert?b.g0:0;
+    });
+  });
+  const B=picks.flatMap(m=>m.blocks),t0=Object.fromEntries(['kcal',...K].map(k=>[k,Math.max(1,cible[k])]));
+  const cout=()=>{
+    const t={kcal:0,prot:0,carbs:0,fat:0},p=picks.map(()=>0),c=picks.map(()=>0),n=picks.map(()=>0);let r=0;
+    for(const b of B){if(!b.g)continue;const x=b.g/100;
+      for(const k in t)t[k]+=b.food[k]*x;
+      p[b.i]+=b.food.prot*x;c[b.i]+=b.food.carbs*x;n[b.i]++;
+      r+=0.08*(b.pinned?2:1)*((b.g-b.g0)/(b.mx-b.mn||1))**2;}
+    for(const k in t)r+=(k==='kcal'?800:400)*((t[k]-reste[k])/t0[k])**2;
+    picks.forEach((m,i)=>{r+=(m.role==='main'?12:0.5)*((p[i]-pB[i])/pB[i])**2+0.4*((c[i]-cB[i])/cB[i])**2+0.04*Math.max(0,n[i]-6);});
+    return r;
+  };
+  let cc=cout();
+  for(let it=0;it<400;it++){
+    let best=null;
+    const essai=L=>{const av=L.map(([b])=>b.g);L.forEach(([b,g])=>{b.g=g;});const x=cout();L.forEach(([b],i)=>{b.g=av[i];});
+      if(x<cc-1e-7&&(!best||x<best.x))best={x,L};};
+    B.forEach(b=>{
+      if(!b.g){essai([[b,b.mn]]);essai([[b,Math.min(b.mx,b.mn+b.pas*6)]]);return;}
+      [-4,-1,1,4].forEach(s=>{const g=b.g+s*b.pas;if(g>=b.mn&&g<=b.mx)essai([[b,g]]);});
+      if(b.libre)essai([[b,0]]);
+    });
+    // Plus aucun gain seul : on essaie d'échanger entre deux aliments
+    if(!best)B.forEach(a=>{if(a.g)B.forEach(b=>{if(b===a)return;
+      if(!b.g){[1,4].forEach(s=>{const y=a.g-s*a.pas;if(y>=a.mn)essai([[b,b.mn],[a,y]]);});return;} // un aliment de plus, un autre allégé
+      const x=a.g+a.pas,y=b.g-b.pas;if(x<=a.mx&&y>=b.mn)essai([[a,x],[b,y]]);});});
+    if(!best)break;
+    best.L.forEach(([b,g])=>{b.g=g;});cc=best.x;
+  }
+}
+function _planRepas(key,time,role,items){
   const tot={kcal:0,prot:0,carbs:0,fat:0};
-  items.forEach(b=>{const v=mc(b.food,b.g);tot.kcal+=v.kcal;tot.prot+=v.prot;tot.carbs+=v.carbs;tot.fat+=v.fat;});
-  const m=MEALS.find(x=>x.key===meal.key)||{label:meal.key,icon:'🍽️'};
-  return{key:meal.key,time:meal.time,role:meal.role,label:m.label,icon:m.icon,items,tot};
+  items.forEach(b=>{const v=mc(b.food,b.g);for(const k in tot)tot[k]+=v[k];});
+  const m=MEALS.find(x=>x.key===key)||{label:key,icon:'🍽️'};
+  return{key,time,role,label:m.label,icon:m.icon,items,tot};
 }
 function buildPlan(d){
   if(!profile)return null;
   const m=calcMacros(profile);if(!m)return null;
-  const S=_planSettings(),on=isOn(d);
-  const slots=on?(PLAN_ON[S.heure]||PLAN_ON.soir)[S.nbRepas]:PLAN_OFF[S.nbRepas];
-  const W=PLAN_W[on?'on':'off'],K=['prot','carbs','fat'];
-  const target={kcal:on?m.kcalOn:m.kcalOff,prot:m.prot,carbs:on?m.glucOn:m.glucOff,fat:m.fat};
-  const picks=_planPick(slots,S,d);
-  const T=slots.map(sl=>{const t={};K.forEach((k,i)=>{t[k]=target[k]*W[sl[2]][i]/slots.reduce((s,x)=>s+W[x[2]][i],0);});return t;});
-  // Ce qui ne rentre pas dans un repas est reporté sur ceux qui ont encore de la place
-  for(let r=0;r<12;r++){
-    const full=picks.map((ml,i)=>_planGrams(ml,T[i]));
-    let moved=false;
-    K.forEach((k,ki)=>{
-      const got=picks.reduce((s,ml)=>s+ml.blocks.reduce((a,b)=>a+b.food[k]*b.g/100,0),0),miss=target[k]-got;
-      if(Math.abs(miss)<2)return;
-      const free=slots.map((_,i)=>i).filter(i=>miss<0?T[i][k]>0:!full[i][k]);if(!free.length)return;
-      const w=free.reduce((s,i)=>s+W[slots[i][2]][ki],0);
-      free.forEach(i=>{T[i][k]=Math.max(0,T[i][k]+miss*W[slots[i][2]][ki]/w);});moved=true;
-    });
-    if(!moved||r===11)break;
-  }
-  const meals=picks.map(_planRound);
+  const S=_planSettings(),O=_planOrg(),on=isOn(d),J=on?O.on:O.off,H=PLAN_TIMES[on?S.heure:'repos']||PLAN_TIMES.soir;
+  const target={kcal:on?m.kcalOn:m.kcalOff,prot:m.prot,carbs:on?m.glucOn:m.glucOff,fat:m.fat},alertes=[];
+  // 1. Péri-entraînement : aliments et grammes de l'utilisateur, jamais ajustés, retirés de l'objectif du jour
+  const peri=on?Object.keys(PLAN_PERI).filter(k=>J[k]).map(k=>_planRepas(PLAN_PERI[k],H[PLAN_PERI[k]],k,
+    O[k].map(x=>({food:x,g:x.g,kind:'peri',name:'peri',opts:[]})))):[];
+  const reste={};for(const k in target)reste[k]=target[k]-peri.reduce((s,p)=>s+p.tot[k],0);
+  // 2. Repas principaux et collations se partagent le reste
+  const slots=[...J.mains.map(k=>[k,H[k],'main']),...J.snacks.map(k=>[k,H[k],'snack'])];
+  const picks=_planPick(slots,S,d,peri,alertes);
+  _planEquilibre(picks,reste,target);
+  const min=t=>{const[a,b]=t.split(':');return a*60+ +b;};
+  const meals=[...peri,...picks.map(p=>_planRepas(p.key,p.time,p.role,p.blocks.filter(b=>b.g>0)))].sort((a,b)=>min(a.time)-min(b.time));
   const tot={kcal:0,prot:0,carbs:0,fat:0};
   meals.forEach(ml=>{for(const k in tot)tot[k]+=ml.tot[k];});
-  return{on,S,target,meals,tot};
+  const P={on,S,O,J,target,reste,meals,tot,alertes};
+  _planAlertes(P);
+  return P;
 }
 function _planFmtItem(b){
   let extra='';
@@ -1926,45 +1991,130 @@ function _planFmtItem(b){
   if(b.food.cat==='Suppl. Proteines')extra=' <span style="color:#555">(≈ '+Math.round(b.g/30*10)/10+' dose)</span>';
   return b.g+' g '+esc(b.food.name)+extra;
 }
-// Dit clairement ce qui manque quand l'objectif ne rentre pas dans des portions normales
-function _planManque(P){
-  const g=P.target,t=P.tot,out=[];
-  if(g.prot-t.prot>Math.max(8,g.prot*0.05))out.push(Math.round(g.prot-t.prot)+' g de protéines');
-  if(g.carbs-t.carbs>Math.max(15,g.carbs*0.05))out.push(Math.round(g.carbs-t.carbs)+' g de glucides');
-  if(g.fat-t.fat>Math.max(8,g.fat*0.1))out.push(Math.round(g.fat-t.fat)+' g de lipides');
-  const aide=[];if(P.S.nbRepas<5)aide.push('ajoute un repas');
-  if(g.prot-t.prot>8&&P.S.poudre!=='oui')aide.push('active la poudre');
-  return out.length?'Il manque '+out.join(' et ')+' pour atteindre ton objectif avec des portions normales.'
-    +(aide.length?' Pour compléter : '+aide.join(' ou ')+'.':''):'';
+// Dit clairement pourquoi l'objectif ne rentre pas, et propose une solution sans rien changer tout seul
+function _planAlertes(P){
+  const g=P.target,t=P.tot,tol={prot:Math.max(8,g.prot*0.05),carbs:Math.max(15,g.carbs*0.05),fat:Math.max(8,g.fat*0.1)};
+  const nom={prot:'de protéines',carbs:'de glucides',fat:'de lipides'},A=P.alertes,encas=P.J.snacks.length<PLAN_SNACKS.length;
+  const dit=(s)=>Object.keys(tol).filter(k=>s*(t[k]-g[k])>tol[k]).map(k=>Math.round(Math.abs(t[k]-g[k]))+' g '+nom[k]).join(' et ');
+  const moins=dit(-1),plus=dit(1),peri=P.meals.filter(m=>PLAN_PERI[m.role]);
+  if(moins)A.push({txt:'Il manque '+moins+' pour atteindre ton objectif avec des portions normales.'+(encas?' Une collation de plus aiderait.':''),encas});
+  if(plus){
+    const pp=Math.round(peri.reduce((s,m)=>s+m.tot.prot,0));
+    A.push({txt:'Le plan dépasse ton objectif de '+plus+'.'+(pp>0&&t.prot-g.prot>tol.prot?' Ton pré et ton post apportent déjà '+pp+' g de protéines sur '+Math.round(g.prot)+' : réduis une quantité ou change un aliment.':' Les portions minimales de tes repas sont déjà atteintes'+(P.J.snacks.length?' : retire une collation.':'.'))});
+  }
+  if(!moins&&!plus&&Math.abs(t.kcal/g.kcal-1)>0.05)A.push({txt:'Le plan s\'écarte de '+Math.abs(Math.round(t.kcal-g.kcal))+' kcal de ton objectif.'});
+  const mains=P.meals.filter(m=>m.role==='main'),gros=mains.filter(m=>m.tot.kcal>PLAN_GROS.kcal||m.items.reduce((s,b)=>s+b.g,0)>PLAN_GROS.g);
+  if(gros.length)A.push({txt:'Repas très copieux : '+gros.map(m=>m.label.toLowerCase()+' ('+Math.round(m.tot.kcal)+' kcal)').join(', ')+'.'+(encas?' Une collation de plus allégerait tes repas.':''),encas});
+  const poids=parseFloat(profile.poids)||0,maigre=mains.filter(m=>m.tot.prot<poids*PLAN_PROT_MIN);
+  if(maigre.length)A.push({txt:'Peu de protéines dans : '+maigre.map(m=>m.label.toLowerCase()+' ('+Math.round(m.tot.prot)+' g)').join(', ')+'.'});
 }
-// Explique pourquoi un moment coché pour la poudre n'est pas dans le plan du jour
-function _planInfoSeance(P){
-  if(!P.on)return'Jour de repos : pas de collation avant ni après séance. Elles apparaissent les jours d\'entraînement ('
-    +(DAYS_NOM.filter((_,i)=>profile.planning&&profile.planning[i]).join(', ')||'aucun coché')+', à régler dans Profil).';
-  if(P.S.nbRepas===3&&P.S.poudre==='oui'&&(P.S.poudreRepas||[]).includes('preworkout'))return'Avec 3 repas, il n\'y a pas de collation avant séance : passe à 4 ou 5 repas pour l\'avoir.';
-  return'';
+// Modifie l'organisation d'un type de jour (« on » ou « off »)
+function planOrg(jour,champ,val){
+  if(!profile)return;const O=_planOrg(),J=Object.assign({},O[jour]);
+  if(champ==='mains')J.mains=PLAN_MAINS.filter(k=>val.split(',').includes(k));
+  else if(champ==='snacks')J.snacks=+val>=2?PLAN_SNACKS.slice():+val===1?[J.snacks[J.snacks.length-1]||'snack2']:[];
+  else J[champ]=val==='oui';
+  _planOrgSave(Object.assign({},O,{[jour]:J}));renderPlan();
+}
+function planOrgOk(){if(!profile)return;_planOrgSave(_planOrg());renderPlan();toast('✅ Organisation enregistrée');}
+
+// ── Composition du pré et du post : aliments et grammes libres, favoris réutilisables
+let _peri=null;
+function openPeri(k){
+  if(!profile||!PLAN_PERI[k])return;
+  const O=_planOrg();_peri={k,items:O[k].map(x=>Object.assign({},x)),q:'',nom:'',suppr:null};
+  document.getElementById('peri-modal')?.remove();
+  const d=document.createElement('div');d.id='peri-modal';d.className='modal-bg';d.style.zIndex=5100;
+  d.onclick=e=>{if(e.target===d)closePeri();};
+  document.body.appendChild(d);renderPeri();
+}
+function closePeri(){document.getElementById('peri-modal')?.remove();_peri=null;}
+function _periTot(L){const t={kcal:0,prot:0,carbs:0,fat:0};L.forEach(x=>{const v=mc(x,x.g||0);for(const k in t)t[k]+=v[k];});return t;}
+const _periTxt=t=>Math.round(t.kcal)+' kcal · P '+Math.round(t.prot)+' · G '+Math.round(t.carbs)+' · L '+Math.round(t.fat);
+const _periListe=L=>L.map(x=>x.g+' g '+x.name).join(' + ');
+function periGrams(i,v){const g=Math.round(parseFloat(String(v).replace(',','.')));_peri.items[i].g=g>0?Math.min(g,1000):0;document.getElementById('peri-tot').textContent=_periTxt(_periTot(_peri.items));}
+function periDel(i){_peri.items.splice(i,1);renderPeri();}
+function periAdd(id){
+  const f=DB.find(x=>String(x.id)===String(id));if(!f)return;
+  _peri.items.push(_planPeriItem(f,(f.portion&&f.portion.g)||lastGrams(f)||50));_peri.q='';renderPeri();
+}
+function _periResultats(q){
+  const w=norm(q).split(/\s+/).filter(Boolean);if(norm(q).trim().length<2)return'';
+  const L=DB.filter(f=>f.kcal>0&&w.every(x=>norm(f.name).includes(x))).slice(0,12);
+  return L.length?L.map(f=>`<button data-id="${esc(String(f.id))}" onclick="periAdd(this.dataset.id)" style="display:block;width:100%;text-align:left;background:#111;border:1px solid #222;border-radius:4px;color:#ccc;padding:9px 10px;margin-top:4px;font-size:12px;cursor:pointer">+ ${esc(f.name)} <span style="color:#555">${Math.round(f.kcal)} kcal · P ${f.prot} · G ${f.carbs} · L ${f.fat}</span></button>`).join('')
+    :'<div style="font-size:11px;color:#888;margin-top:6px">Aucun aliment trouvé. Tu peux le créer dans l\'onglet Aliments.</div>';
+}
+function periCherche(v){_peri.q=v;document.getElementById('peri-res').innerHTML=_periResultats(v);}
+function _periValide(){
+  if(_peri.items.some(x=>!(x.g>0))){toast('Indique une quantité pour chaque aliment','#e74c3c');return false;}
+  return true;
+}
+function periSave(){
+  if(!_periValide())return;
+  _planOrgSave(Object.assign({},_planOrg(),{[_peri.k]:_peri.items}));closePeri();renderPlan();toast('✅ Composition enregistrée');
+}
+function periFavAdd(){
+  if(!_periValide())return;if(!_peri.items.length){toast('Ajoute d\'abord un aliment','#e74c3c');return;}
+  const nom=(document.getElementById('peri-nom').value||'').trim().slice(0,40);if(!nom){toast('Donne un nom à ce favori','#e74c3c');return;}
+  const O=_planOrg();if(O.favs.some(f=>f.nom.toLowerCase()===nom.toLowerCase())){toast('Ce nom existe déjà : choisis-en un autre ou touche « Remplacer »','#e74c3c');return;}
+  _planOrgSave(Object.assign({},O,{favs:[...O.favs,{id:Date.now(),nom,items:_peri.items.map(x=>Object.assign({},x))}]}));
+  renderPeri();toast('⭐ « '+nom+' » ajouté aux favoris');
+}
+function periFavUse(id){const f=_planOrg().favs.find(x=>x.id===id);if(!f)return;_peri.items=f.items.map(x=>Object.assign({},x));renderPeri();}
+function periFavMaj(id){
+  if(!_periValide()||!_peri.items.length)return;const O=_planOrg();
+  _planOrgSave(Object.assign({},O,{favs:O.favs.map(f=>f.id===id?Object.assign({},f,{items:_peri.items.map(x=>Object.assign({},x))}):f)}));renderPeri();toast('⭐ Favori mis à jour');
+}
+function periFavDel(id){
+  if(_peri.suppr!==id){_peri.suppr=id;renderPeri();return;}
+  const O=_planOrg();_peri.suppr=null;_planOrgSave(Object.assign({},O,{favs:O.favs.filter(f=>f.id!==id)}));renderPeri();
+}
+function renderPeri(){
+  const d=document.getElementById('peri-modal');if(!d||!_peri)return;
+  const F=_planOrg().favs,mini='background:#111;border:1px solid #222;border-radius:4px;color:#aaa;padding:6px 9px;font-size:11px;cursor:pointer';
+  d.innerHTML=`<div class="modal" style="max-height:88vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="font-size:15px;font-weight:900;color:#eee">${_peri.k==='pre'?'⚡ Pré-training':'💪 Post-training'}</div>
+      <button onclick="closePeri()" aria-label="Fermer" style="${mini}">✕</button></div>
+    <div style="font-size:11px;color:#888;margin-bottom:8px;line-height:1.5">Ces quantités restent fixes : le plan ne les change jamais.</div>
+    ${_peri.items.map((x,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #161616">
+      <div style="flex:1;font-size:12px;color:#ccc">${esc(x.name)}</div>
+      <input class="inp" type="number" inputmode="numeric" min="1" value="${x.g||''}" aria-label="Grammes de ${esc(x.name)}" oninput="periGrams(${i},this.value)" style="width:74px;padding:7px;text-align:right"><span style="font-size:11px;color:#888">g</span>
+      <button onclick="periDel(${i})" aria-label="Retirer ${esc(x.name)}" style="${mini}">✕</button></div>`).join('')||'<div style="font-size:12px;color:#888;padding:8px 0">Aucun aliment pour le moment.</div>'}
+    <div id="peri-tot" style="font-size:11px;color:#ff4c00;font-weight:700;margin:8px 0">${_periTxt(_periTot(_peri.items))}</div>
+    <input class="inp" id="peri-q" placeholder="Ajouter un aliment (banane, crème de riz…)" value="${esc(_peri.q)}" oninput="periCherche(this.value)">
+    <div id="peri-res">${_periResultats(_peri.q)}</div>
+    <button class="btn" onclick="periSave()" style="width:100%;margin-top:12px">ENREGISTRER</button>
+    <div style="font-size:11px;font-weight:900;color:#eee;margin:16px 0 6px">⭐ MES FAVORIS</div>
+    ${F.map(f=>`<div style="padding:8px 0;border-bottom:1px solid #161616"><div style="font-size:12px;color:#eee;font-weight:700">${esc(f.nom)}</div>
+      <div style="font-size:11px;color:#888;margin:2px 0 6px">${esc(_periListe(f.items))}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button onclick="periFavUse(${f.id})" style="${mini};color:#ff4c00">Utiliser</button>
+      <button onclick="periFavMaj(${f.id})" style="${mini}">Remplacer par la liste ci-dessus</button>
+      <button onclick="periFavDel(${f.id})" style="${mini}">${_peri.suppr===f.id?'Confirmer la suppression':'Supprimer'}</button></div></div>`).join('')||'<div style="font-size:11px;color:#888">Aucun favori enregistré.</div>'}
+    <div style="display:flex;gap:6px;margin-top:10px"><input class="inp" id="peri-nom" placeholder="Nom du favori" maxlength="40" style="flex:1"><button onclick="periFavAdd()" style="${mini};color:#eee">⭐ Ajouter</button></div>
+  </div>`;
 }
 function planSwap(key,name){
   if(!profile)return;const P=buildPlan(date);if(!P)return;
   const ml=P.meals.find(x=>x.key===key),b=ml&&ml.items.find(x=>x.name===name);if(!b||b.opts.length<2)return;
   const next=b.opts[(b.opts.indexOf(b.food)+1)%b.opts.length];
-  profile.plan=Object.assign({},_planSettings(),{sel:Object.assign({},_planSavedSel(),{[key+'|'+name]:next.name})});
+  _planMaj({sel:Object.assign({},_planSavedSel(),{[key+'|'+name]:next.name})});
   ls.set(PK,profile);renderPlan();
 }
 // Retire un choix ↔ : l'aliment de ce repas varie de nouveau d'un jour à l'autre
 function planUnpin(key,name){
   if(!profile)return;const sel=Object.assign({},_planSavedSel());delete sel[key+'|'+name];
-  profile.plan=Object.assign({},_planSettings(),{sel});
+  _planMaj({sel});
   ls.set(PK,profile);renderPlan();
 }
 function planPoudre(k){
   if(!profile)return;const S=_planSettings(),l=S.poudreRepas||[];
-  profile.plan=Object.assign({},S,{poudreRepas:l.includes(k)?l.filter(x=>x!==k):[...l,k]});
+  _planMaj({poudreRepas:l.includes(k)?l.filter(x=>x!==k):[...l,k]});
   ls.set(PK,profile);renderPlan();
 }
 function planSet(field,val){
   if(!profile)return;
-  profile.plan=Object.assign({},_planSettings(),{[field]:field==='nbRepas'?+val:val});
+  _planMaj({[field]:val});
   ls.set(PK,profile);renderPlan();
 }
 function planAddMeal(key){
@@ -1982,6 +2132,20 @@ function openPlan(){
   ov.style.display='block';_planHabCache=null;renderPlan();
 }
 function closePlan(){const ov=document.getElementById('plan-ov');if(ov)ov.style.display='none';render();}
+const PLAN_CHOIX_MAINS={'breakfast,lunch,dinner':'3 repas','lunch,dinner':'Déjeuner + dîner','breakfast,dinner':'Petit-déj + dîner','breakfast,lunch':'Petit-déj + déjeuner'};
+// Premier affichage : montre ce qui a été repris des anciens réglages. Rien n'est enregistré avant un geste de l'utilisateur.
+function _planRepris(P){
+  const O=P.O,S=P.S,sel=_planSavedSel(),n=k=>k.length?k.length+' collation'+(k.length>1?'s':''):'pas de collation';
+  const garde=[...O.pre,...O.post].map(x=>x.name),orph=Object.keys(sel).filter(k=>/^(pre|post)workout\|/.test(k)&&!garde.includes(sel[k])).map(k=>sel[k]+(k.startsWith('pre')?' (pré)':' (post)'));
+  const L=['Jours d\'entraînement : 3 repas, '+n(O.on.snacks)+(O.on.pre?', pré':'')+(O.on.post?', post':'')+'.','Jours de repos : 3 repas, '+n(O.off.snacks)+'.'];
+  if(O.on.pre)L.push('Pré : '+(_periListe(O.pre)||'à composer')+'.');
+  if(O.on.post)L.push('Post : '+(_periListe(O.post)||'à composer')+'.');
+  L.push('Tes choix ↔ restent sur leur repas. Ceux du dîner s\'appliquent maintenant aussi les jours d\'entraînement.');
+  if(orph.length)L.push('À décider : '+orph.join(', ')+'. Ces choix ↔ sont conservés mais pas utilisés. Ajoute-les au pré ou au post si tu les veux.');
+  return`<div class="card" style="padding:12px 14px;margin-bottom:10px;border-color:#ff4c0055"><div style="font-size:12px;font-weight:900;color:#eee;margin-bottom:6px">Nouvelle organisation</div>
+    <div style="font-size:11px;color:#aaa;line-height:1.6">Ton ancien réglage était « ${S.nbRepas} repas ». Voici ce qui est proposé :<br>${L.map(x=>'• '+esc(x)).join('<br>')}<br>Le dîner ne disparaît plus à cause du post. Rien n'est enregistré tant que tu n'as pas validé ou modifié un réglage.</div>
+    <button class="btn" onclick="planOrgOk()" style="width:100%;margin-top:10px;font-size:12px">C'EST BON, ENREGISTRER</button></div>`;
+}
 function renderPlan(){
   const ov=document.getElementById('plan-ov');if(!ov)return;
   const head=`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
@@ -1998,30 +2162,35 @@ function renderPlan(){
   if(!P){ov.innerHTML=head+'<div class="card" style="padding:14px;font-size:12px;color:#888">Complète ton profil (poids, taille, âge) pour générer ton plan.</div>';return;}
   const S=P.S;
   const sel=(field,opts)=>`<select class="sel" style="font-size:12px;padding:6px" onchange="planSet('${field}',this.value)">${Object.entries(opts).map(([v,l])=>`<option value="${v}" ${String(S[field])===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
-  const info=_planInfoSeance(P);
   let html=head+`<div class="card" style="padding:10px 12px;margin-bottom:10px">
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
       <div><div style="font-size:9px;color:#555;margin-bottom:2px">SÉANCE</div>${sel('heure',PLAN_HEURES)}</div>
       <div><div style="font-size:9px;color:#555;margin-bottom:2px">RÉGIME</div>${sel('regime',PLAN_REGIMES)}</div>
-      <div><div style="font-size:9px;color:#555;margin-bottom:2px">REPAS / JOUR</div>${sel('nbRepas',{3:'3 repas',4:'4 repas',5:'5 repas'})}</div>
-      <div><div style="font-size:9px;color:#555;margin-bottom:2px">POUDRE DE PROTÉINE</div>${sel('poudre',{non:'Non',oui:'Oui'})}</div>
+      <div style="grid-column:1/3"><div style="font-size:9px;color:#555;margin-bottom:2px">POUDRE DE PROTÉINE DANS LES REPAS ET COLLATIONS</div>${sel('poudre',{non:'Non',oui:'Oui'})}</div>
     </div>
     ${S.poudre==='oui'?`<div style="font-size:10px;color:#888;margin:10px 0 5px">Une dose (30 g) à quel moment ?</div>
     <div style="display:flex;flex-wrap:wrap;gap:5px">${Object.entries(PLAN_POUDRE).map(([k,l])=>{const a=(S.poudreRepas||[]).includes(k);return`<button onclick="planPoudre('${k}')" aria-pressed="${a}" style="background:${a?'#ff4c00':'#111'};border:1px solid ${a?'#ff4c00':'#2a2a35'};border-radius:14px;color:${a?'#fff':'#888'};padding:6px 11px;font-size:11px;font-weight:700;cursor:pointer">${l}</button>`;}).join('')}</div>`:''}
-    <div style="font-size:11px;font-weight:900;margin-top:10px;color:${P.on?'#ff4c00':'#888'}">${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div>
-    ${info?`<div style="font-size:11px;color:#888;margin-top:4px;line-height:1.5">${info}</div>`:''}</div>`;
-  const manque=_planManque(P);
-  if(manque)html+=`<div class="card" style="padding:10px 12px;margin-bottom:10px;border-color:#ff880055;font-size:11px;color:#ff8800;line-height:1.5">⚠️ ${manque}</div>`;
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">${['on','off'].map(j=>{
+      const J=P.O[j],liste=(c,v,o)=>`<select class="sel" style="font-size:12px;padding:6px" onchange="planOrg('${j}','${c}',this.value)">${Object.entries(o).map(([x,l])=>`<option value="${x}" ${x===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
+      const champ=(t,s)=>`<div style="margin-top:6px"><div style="font-size:9px;color:#555;margin-bottom:2px">${t}</div>${s}</div>`;
+      return`<div><div style="font-size:11px;font-weight:900;color:${j==='on'?'#ff4c00':'#888'}">${j==='on'?'🔥 Entraînement':'❄️ Repos'}</div>
+        ${champ('REPAS PRINCIPAUX',liste('mains',J.mains.join(','),PLAN_CHOIX_MAINS))}
+        ${champ('COLLATIONS',liste('snacks',J.snacks.length,{0:'Aucune',1:'1',2:'2'}))}
+        ${j==='on'?champ('PRÉ-TRAINING',liste('pre',J.pre?'oui':'non',{non:'Non',oui:'Oui'}))+champ('POST-TRAINING',liste('post',J.post?'oui':'non',{non:'Non',oui:'Oui'})):'<div style="font-size:10px;color:#555;margin-top:12px;line-height:1.5">Pas de pré ni de post les jours de repos.</div>'}</div>`;}).join('')}</div>
+    <div style="font-size:11px;font-weight:900;margin-top:12px;color:${P.on?'#ff4c00':'#888'}">AUJOURD'HUI : ${P.on?'🔥 JOUR ON':'❄️ JOUR OFF'}</div></div>`;
+  if(profile.plan&&!profile.plan.org)html+=_planRepris(P);
+  P.alertes.forEach(a=>{html+=`<div class="card" style="padding:10px 12px;margin-bottom:10px;border-color:#ff880055;font-size:11px;color:#ff8800;line-height:1.5">⚠️ ${esc(a.txt)}${a.encas?`<br><button onclick="planOrg('${P.on?'on':'off'}','snacks',${P.J.snacks.length+1})" style="margin-top:7px;background:#1a0a00;border:1px solid #ff880055;border-radius:4px;color:#ff8800;padding:6px 10px;font-size:11px;cursor:pointer">+ Ajouter une collation</button>`:''}</div>`;});
   P.meals.forEach(ml=>{
     html+=`<div class="card" style="padding:12px 14px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
         <div style="font-size:13px;font-weight:900;color:#eee">${ml.icon} ${ml.label}</div>
         <div style="font-size:12px;color:#ff4c00;font-weight:700">${ml.time.replace(':','h')}</div></div>
-      ${ml.items.map(b=>`<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #111">
+      ${PLAN_PERI[ml.role]&&!ml.items.length?'<div style="font-size:11px;color:#888">Prise vide : choisis tes aliments.</div>':''}${ml.items.map(b=>`<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #111">
         <div style="flex:1;font-size:12px;color:#ccc">${_planFmtItem(b)}</div>
         ${b.pinned?`<button onclick="planUnpin('${ml.key}','${b.name}')" title="Choix fixé : toucher pour varier de nouveau" aria-label="Ne plus fixer cet aliment" style="background:#1a0a00;border:1px solid #ff4c0055;border-radius:4px;padding:3px 7px;font-size:11px;cursor:pointer">📌</button>`:''}
         ${b.opts.length>1?`<button onclick="planSwap('${ml.key}','${b.name}')" style="background:#111;border:1px solid #222;border-radius:4px;color:#888;padding:3px 8px;font-size:12px;cursor:pointer">↔</button>`:''}
       </div>`).join('')}
+      ${PLAN_PERI[ml.role]?`<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><button onclick="openPeri('${ml.role}')" style="background:#111;border:1px solid #333;border-radius:4px;color:#ccc;padding:6px 10px;font-size:11px;cursor:pointer">✏️ Modifier · ⭐ Favoris</button>${ml.items.length&&ml.tot.carbs<10?'<span style="font-size:10px;color:#888">Tu peux y ajouter un glucide.</span>':''}</div>`:''}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
         <div style="font-size:10px;color:#555">${Math.round(ml.tot.kcal)} kcal · P ${Math.round(ml.tot.prot)} · G ${Math.round(ml.tot.carbs)} · L ${Math.round(ml.tot.fat)}</div>
         <button onclick="planAddMeal('${ml.key}')" style="background:#ff4c00;border:none;border-radius:4px;color:#fff;font-weight:900;padding:7px 10px;font-size:11px;cursor:pointer">+ Journal</button>
@@ -2031,7 +2200,7 @@ function renderPlan(){
   const line=(l,v,tg,u)=>`<div style="text-align:center"><div style="font-size:8px;color:#555">${l}</div><div style="font-size:15px;font-weight:900;color:#eee">${Math.round(v)}${u}</div><div style="font-size:8px;color:#444">/ ${Math.round(tg)}${u}</div></div>`;
   html+=`<div class="card" style="padding:10px;display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:10px">
     ${line('KCAL',t.kcal,g.kcal,'')}${line('PROT.',t.prot,g.prot,'g')}${line('GLUC.',t.carbs,g.carbs,'g')}${line('LIP.',t.fat,g.fat,'g')}</div>
-    <div style="font-size:9px;color:#444;text-align:center;line-height:1.5">Les aliments changent chaque jour. ↔ fixe un aliment pour ce repas, 📌 le laisse varier de nouveau.<br>Plan indicatif : quantités cuites sauf mention « poudre » ou « flocons ».<br>En cas de problème médical, demande l'avis d'un professionnel de santé.</div>`;
+    <div style="font-size:9px;color:#444;text-align:center;line-height:1.5">Les aliments changent chaque jour. ↔ fixe un aliment pour ce repas, 📌 le laisse varier de nouveau. Le pré et le post ne changent que si tu les modifies.<br>Plan indicatif : quantités cuites sauf mention « poudre » ou « flocons ».<br>En cas de problème médical, demande l'avis d'un professionnel de santé.</div>`;
   ov.innerHTML=html;
 }
 
